@@ -15,7 +15,7 @@ AI 에이전트와 도구가 로컬에서 비디오 및 오디오를 처리할 �
 터미널에서 명령어 한 줄로 Claude Desktop, Cursor, Antigravity, Claude Code를 자동으로 감지하고 설정할 수 있습니다:
 
 ```bash
-npx @ash_j1997/ffmpeg-mcp-server setup
+npx @ash_j1997/ffmpeg-mcp-server@latest setup
 ```
 
 마법사가 클라이언트의 설정 파일 경로를 찾아 기존 MCP 서버 설정을 안전하게 보존하면서 `@ash_j1997/ffmpeg-mcp-server`를 등록하여 즉시 20개 스튜디오 도구를 활성화합니다.
@@ -39,14 +39,14 @@ AI 에이전트에게 영상 처리를 직접 명령하면 잘못된 플래그, 
   "mcpServers": {
     "ffmpeg": {
       "command": "npx",
-      "args": ["-y", "@ash_j1997/ffmpeg-mcp-server"]
+      "args": ["-y", "@ash_j1997/ffmpeg-mcp-server@latest"]
     }
   }
 }
 ```
 
 * **Claude Desktop:** `~/Library/Application Support/Claude/claude_desktop_config.json` (Mac) 또는 `%APPDATA%\Claude\claude_desktop_config.json` (Windows)
-* **Cursor / Windsurf:** stdio 서버로 등록 (Command: `npx`, Args: `["-y", "@ash_j1997/ffmpeg-mcp-server"]`)
+* **Cursor / Windsurf:** stdio 서버로 등록 (Command: `npx`, Args: `["-y", "@ash_j1997/ffmpeg-mcp-server@latest"]`)
 * **Antigravity:** `~/.gemini/config/mcp_config.json`
 
 ---

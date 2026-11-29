@@ -63,40 +63,56 @@ export async function trimSilence(
     );
 
     const log = `${detectRes.stdout}\n${detectRes.stderr}`;
-    const startEndRegex = /silence_end:\s*([\d.]+)/g;
-    const startSilenceRegex = /silence_start:\s*([\d.]+)/g;
+    const silenceEventRegex = /silence_(start|end):\s*([0-9.]+)/g;
+
+    interface SilenceInterval {
+      start: number;
+      end?: number;
+    }
+
+    const intervals: SilenceInterval[] = [];
+    let match: RegExpExecArray | null;
+    while ((match = silenceEventRegex.exec(log)) !== null) {
+      const eventType = match[1];
+      const timestamp = parseFloat(match[2]);
+      if (isNaN(timestamp)) continue;
+
+      if (eventType === "start") {
+        intervals.push({ start: timestamp });
+      } else if (intervals.length > 0 && intervals[intervals.length - 1].end === undefined) {
+        intervals[intervals.length - 1].end = timestamp;
+      }
+    }
 
     let startTime = 0;
     let endTime = originalDuration;
 
-    // Check if there was silence at the beginning (silence_start at 0)
-    const firstSilenceMatch = log.match(/silence_start:\s*([0-9.]+)/);
-    if (firstSilenceMatch && parseFloat(firstSilenceMatch[1]) < 0.2) {
-      const endMatch = log.match(/silence_end:\s*([0-9.]+)/);
-      if (endMatch) {
-        startTime = Math.min(originalDuration - 0.5, parseFloat(endMatch[1]));
+    // Trim leading silence if the first silent interval begins near t=0
+    if (intervals.length > 0 && intervals[0].start < 0.2 && intervals[0].end !== undefined) {
+      startTime = Math.min(Math.max(0, originalDuration - 0.1), intervals[0].end);
+    }
+
+    // Trim trailing silence only if the last silent interval extends to (or remains open at) EOF
+    if (intervals.length > 0) {
+      const lastInterval = intervals[intervals.length - 1];
+      const reachesEnd =
+        lastInterval.end === undefined || originalDuration - lastInterval.end <= 0.15;
+      if (reachesEnd && lastInterval.start > startTime) {
+        endTime = lastInterval.start;
       }
     }
 
-    // Check for silence at the end
-    const allSilenceStarts: number[] = [];
-    let m;
-    while ((m = startSilenceRegex.exec(log)) !== null) {
-      allSilenceStarts.push(parseFloat(m[1]));
-    }
-    if (allSilenceStarts.length > 0) {
-      const lastStart = allSilenceStarts[allSilenceStarts.length - 1];
-      // If the last silence starts near the end and doesn't end before original duration
-      if (lastStart > startTime && originalDuration - lastStart <= minDuration * 2 + 1) {
-        endTime = lastStart;
-      }
+    // Guard against completely silent clips collapsing to zero duration
+    if (endTime - startTime < 0.05) {
+      startTime = 0;
+      endTime = originalDuration;
     }
 
     const hwInfo = await detectHwAccel();
     const ffmpegArgs: string[] = ["-ss", startTime.toFixed(3), "-i", input];
 
     if (endTime < originalDuration) {
-      ffmpegArgs.push("-t", Math.max(0, endTime - startTime).toFixed(3));
+      ffmpegArgs.push("-t", Math.max(0.05, endTime - startTime).toFixed(3));
     }
 
     if (hwInfo.isAvailable) {
@@ -105,12 +121,12 @@ export async function trimSilence(
       ffmpegArgs.push("-c:v", "libx264", "-crf", "22", "-preset", "fast", "-c:a", "aac", "-b:a", "192k");
     }
 
-    ffmpegArgs.push("-movflags", "+faststart", "-y", output);
+    ffmpegArgs.push("-pix_fmt", "yuv420p", "-movflags", "+faststart", "-y", output);
 
     const res = await runFfmpeg(ffmpegArgs, {
       signal: options?.signal,
       onProgress: options?.onProgress,
-      expectedDurationSeconds: originalDuration,
+      expectedDurationSeconds: Math.max(0.1, endTime - startTime),
     });
     commandExecuted = res.command;
     durationSeconds = res.durationSeconds;

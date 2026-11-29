@@ -75,6 +75,9 @@ export async function reformatAspectRatio(
   const { width: tw, height: th } = dims;
 
   const probeInfo = await probeMedia(input, { signal: options?.signal });
+  if (probeInfo.videoStreams.length === 0) {
+    throw new Error(`Cannot reformat aspect ratio of "${args.inputPath}": file contains no video streams.`);
+  }
   const hasAudio = probeInfo.audioStreams.length > 0;
   const duration = probeInfo.format.durationSeconds;
 

@@ -26,6 +26,7 @@ import { ffmpegDoctorSchema, runFfmpegDoctor } from "./tools/doctor.js";
 import { detectHwAccel } from "./utils/hwaccel.js";
 import { FfmpegProgress, runCommand } from "./utils/exec.js";
 import { VerifiedMediaOutput } from "./utils/verification.js";
+import { getPackageVersion } from "./utils/version.js";
 
 // Check if invoked as setup CLI
 if (process.argv.includes("setup") || process.argv[2] === "setup") {
@@ -36,7 +37,7 @@ if (process.argv.includes("setup") || process.argv[2] === "setup") {
 
 const server = new McpServer({
   name: "ffmpeg-mcp-server",
-  version: "0.7.1",
+  version: getPackageVersion(),
 });
 
 function createProgressCallback(extra: any) {

@@ -43,7 +43,11 @@ export async function compressMedia(
   const output = await ensureOutputDir(outputPath);
 
   const hwInfo = await detectHwAccel();
-  const useHw = hardwareAcceleration ?? hwInfo.isAvailable;
+  // Explicit CRF requests software rate control unless hardwareAcceleration was explicitly forced
+  const useHw =
+    crf !== undefined && hardwareAcceleration !== true
+      ? false
+      : (hardwareAcceleration ?? hwInfo.isAvailable);
 
   const statsBefore = fs.statSync(input);
   const probe = await probeMedia(input, { signal: options?.signal });

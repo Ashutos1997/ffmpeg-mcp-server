@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -23,7 +25,9 @@ import { addOverlay } from "./dist/tools/overlay.js";
 import { muxMedia } from "./dist/tools/mux.js";
 import { detectScenes } from "./dist/tools/detect_scenes.js";
 import { runFfmpegDoctor } from "./dist/tools/doctor.js";
+import { runSetupCli } from "./dist/cli/setup.js";
 import { detectHwAccel } from "./dist/utils/hwaccel.js";
+import { getPackageVersion } from "./dist/utils/version.js";
 
 const execAsync = promisify(execFile);
 
@@ -60,8 +64,14 @@ const testFiles = [
   "./test_scenes_sheet.png",
   "./test_silent.mp4",
   "./test_trimmed_clamped.mp4",
+  "./test_trimmed_audio.wav",
   "./test_thumb_clamped.png",
   "./test_speed_silent.mp4",
+  "./test_silence_long_tail.mp4",
+  "./test_silence_long_tail_cut.mp4",
+  "./test_multiscene.mp4",
+  "./test_multiscene_sheet.png",
+  "./test_cancelled.mp4",
 ];
 
 function cleanup() {
@@ -411,7 +421,7 @@ async function runTests() {
     targetRatio: "9:16",
     mode: "blur_background",
   });
-  console.log("✓ Reformatted:", reformat.outputPath, reformat.resolution, "HwAccel:", reformat.hardwareAccelerated);
+  console.log("✓ Reformatted:", reformat.outputPath, reformat.targetResolution, "HwAccel:", reformat.hardwareAccelerated);
 
   console.log("\n=== Testing 13: trim_silence (with A/V Sync Guard) ===");
   const silence = await trimSilence({
@@ -541,7 +551,147 @@ async function runTests() {
   assert.ok(doctor.codecs.h264, "H.264 codec should be available");
   console.log("✓ Doctor Report: FFmpeg", doctor.binaries.ffmpeg.version, "| HwAccel:", doctor.hardwareAcceleration.activeType, "| Recommendations:", doctor.recommendations.length);
 
-  console.log("\n🎉 ALL 22 TEST SUITES (20 TOOLS + HW ACCEL + VERIFICATION + DRY RUN + CANCELLATION) PASSED FLAWLESSLY!");
+  console.log("\n=== Testing 23 (NEW): 0.7.2 Regression Guards (Silence, Scenes, CRF/FPS, Setup JSON, Stream Guards) ===");
+
+  // 23a. Dynamic package version matches package.json
+  const pkgVersion = JSON.parse(fs.readFileSync("./package.json", "utf8")).version;
+  assert.equal(getPackageVersion(), pkgVersion, "Runtime package version should match package.json");
+
+  // 23b. Convert explicit CRF & WebM FPS/row-mt dryRun checks
+  const dryCrfConvert = await convertMedia({
+    inputPath: "./test_input.mp4",
+    outputPath: "./test_dry_crf.mp4",
+    preset: "web_mp4",
+    crf: 24,
+    dryRun: true,
+  });
+  assert.ok(dryCrfConvert.commandExecuted.includes("-crf 24"), "convertMedia should honor explicit crf");
+  const dryWebmConvert = await convertMedia({
+    inputPath: "./test_input.mp4",
+    outputPath: "./test_dry_webm.webm",
+    preset: "webm",
+    fps: 12,
+    dryRun: true,
+  });
+  assert.ok(dryWebmConvert.commandExecuted.includes("-r 12"), "convertMedia webm should honor fps");
+  assert.ok(dryWebmConvert.commandExecuted.includes("-row-mt 1"), "convertMedia webm should enable row-mt");
+
+  // 23c. Compress explicit CRF dryRun check
+  const dryCrfCompress = await compressMedia({
+    inputPath: "./test_input.mp4",
+    outputPath: "./test_dry_compress.mp4",
+    crf: 28,
+    dryRun: true,
+  });
+  assert.ok(dryCrfCompress.commandExecuted.includes("-crf 28"), "compressMedia should honor explicit crf");
+
+  // 23d. Trim mutual exclusion & audio-only accurateReencode
+  await assert.rejects(
+    trimMedia({
+      inputPath: "./test_input.mp4",
+      outputPath: "./test_trimmed_clamped.mp4",
+      startTime: "0",
+      endTime: "1",
+      duration: "1",
+    }),
+    /either 'endTime' or 'duration'/
+  );
+  const trimmedAudio = await trimMedia({
+    inputPath: "./test_audio.wav",
+    outputPath: "./test_trimmed_audio.wav",
+    startTime: "0",
+    duration: "1",
+    accurateReencode: true,
+  });
+  assert.ok(trimmedAudio.verified && trimmedAudio.verified.fileSizeBytes > 0, "Audio-only accurateReencode trim should succeed");
+
+  // 23e. Video stream & audio stream pre-flight guards
+  await assert.rejects(
+    extractKeyframes({ inputPath: "./test_audio.wav", outputPath: "./test_keyframes_grid.png" }),
+    /contains no video streams/
+  );
+  await assert.rejects(
+    reformatAspectRatio({ inputPath: "./test_audio.wav", outputPath: "./test_reformatted.mp4" }),
+    /contains no video streams/
+  );
+  await assert.rejects(
+    detectScenes({ inputPath: "./test_audio.wav" }),
+    /contains no video streams/
+  );
+  await assert.rejects(
+    muxMedia({ videoPath: "./test_input.mp4", audioPath: "./test_silent.mp4", outputPath: "./test_muxed.mp4" }),
+    /contains no audio streams/
+  );
+
+  // 23f. Trim silence with >2s trailing silence AND internal pause (must trim trailing silence without cutting final speech)
+  await execAsync("ffmpeg", [
+    "-f", "lavfi", "-i", "testsrc=duration=6.9:size=320x240:rate=15",
+    "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=1.5",
+    "-f", "lavfi", "-i", "sine=frequency=900:r=44100:d=1.5",
+    "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=0.6",
+    "-f", "lavfi", "-i", "sine=frequency=700:r=44100:d=0.8",
+    "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono:d=2.5",
+    "-filter_complex", "[1:a][2:a][3:a][4:a][5:a]concat=n=5:v=0:a=1[aout]",
+    "-map", "0:v", "-map", "[aout]",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+    "-y", "./test_silence_long_tail.mp4",
+  ]);
+  const longTailCut = await trimSilence({
+    inputPath: "./test_silence_long_tail.mp4",
+    outputPath: "./test_silence_long_tail_cut.mp4",
+    mode: "start_end",
+  });
+  assert.ok(
+    longTailCut.newDurationSeconds >= 2.5 && longTailCut.newDurationSeconds <= 3.5,
+    `Expected ~2.9s after trimming 1.5s head and 2.5s tail while keeping post-pause speech, got ${longTailCut.newDurationSeconds}s`
+  );
+
+  // 23g. Multi-scene detect_scenes filters micro-cuts and builds matching contact sheet
+  await execAsync("ffmpeg", [
+    "-f", "lavfi", "-i", "color=c=red:s=320x240:d=1.0",
+    "-f", "lavfi", "-i", "color=c=white:s=320x240:d=0.15",
+    "-f", "lavfi", "-i", "color=c=blue:s=320x240:d=1.0",
+    "-f", "lavfi", "-i", "color=c=green:s=320x240:d=1.0",
+    "-filter_complex", "[0:v][1:v][2:v][3:v]concat=n=4:v=1:a=0",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p",
+    "-y", "./test_multiscene.mp4",
+  ]);
+  const multiScene = await detectScenes({
+    inputPath: "./test_multiscene.mp4",
+    threshold: 0.3,
+    minDurationSeconds: 0.5,
+    outputPath: "./test_multiscene_sheet.png",
+  });
+  assert.equal(multiScene.totalScenes, 3, `Expected 3 filtered scenes (micro-cut filtered), got ${multiScene.totalScenes}`);
+  const sheetProbe = await probeMedia("./test_multiscene_sheet.png");
+  assert.equal(sheetProbe.videoStreams[0].width, 960, "3x1 contact sheet should be 960px wide");
+  assert.equal(sheetProbe.videoStreams[0].height, 180, "3x1 contact sheet should be 180px tall");
+
+  // 23h. Setup CLI merges valid config and refuses to clobber malformed JSON
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "ffmpeg-setup-test-"));
+  try {
+    const cursorDir = path.join(tmpHome, ".cursor");
+    const claudeDir = path.join(tmpHome, ".claude");
+    fs.mkdirSync(cursorDir, { recursive: true });
+    fs.mkdirSync(claudeDir, { recursive: true });
+    const cursorCfgPath = path.join(cursorDir, "mcp.json");
+    const claudeCfgPath = path.join(claudeDir, "mcp.json");
+    fs.writeFileSync(cursorCfgPath, JSON.stringify({ mcpServers: { existing: { command: "echo" } } }), "utf8");
+    const invalidJsonContent = "{ broken json";
+    fs.writeFileSync(claudeCfgPath, invalidJsonContent, "utf8");
+
+    await runSetupCli({ homeDir: tmpHome, platform: "darwin" });
+
+    const updatedCursor = JSON.parse(fs.readFileSync(cursorCfgPath, "utf8"));
+    assert.ok(updatedCursor.mcpServers.existing, "Setup CLI must preserve existing servers");
+    assert.deepEqual(updatedCursor.mcpServers.ffmpeg.args, ["-y", "@ash_j1997/ffmpeg-mcp-server@latest"]);
+    assert.equal(fs.readFileSync(claudeCfgPath, "utf8"), invalidJsonContent, "Setup CLI must not overwrite invalid JSON config");
+  } finally {
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
+  console.log("✓ Regression guards verified (version, CRF/FPS, audio trim, stream guards, silence tail, scene sheet, setup JSON safety)");
+
+  console.log("\n🎉 ALL 23 TEST SUITES (20 TOOLS + HW ACCEL + VERIFICATION + DRY RUN + CANCELLATION + REGRESSIONS) PASSED FLAWLESSLY!");
   cleanup();
 }
 

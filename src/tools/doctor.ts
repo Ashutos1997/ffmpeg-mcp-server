@@ -97,9 +97,19 @@ export async function runFfmpegDoctor(
   }
 
   // 3. Hardware acceleration
-  const hwInfo: HwAccelInfo = await detectHwAccel();
-  if (!hwInfo.isAvailable) {
-    recommendations.push("No GPU hardware video encoder detected. Video encoding will use CPU software fallback (libx264).");
+  let hwInfo: HwAccelInfo = {
+    isAvailable: false,
+    h264Encoder: "libx264",
+    hevcEncoder: "libx265",
+    hardwareType: "none",
+    availableTypes: [],
+    encoders: { h264: [], hevc: [] },
+  };
+  if (ffmpegFound) {
+    hwInfo = await detectHwAccel();
+    if (!hwInfo.isAvailable) {
+      recommendations.push("No GPU hardware video encoder detected. Video encoding will use CPU software fallback (libx264).");
+    }
   }
 
   // 4. Codecs
@@ -110,16 +120,18 @@ export async function runFfmpegDoctor(
   let aac = false;
   let flac = false;
 
-  try {
-    const encRes = await runCommand("ffmpeg", ["-encoders"], { signal: options?.signal });
-    const text = `${encRes.stdout}\n${encRes.stderr}`;
-    h264 = text.includes("libx264") || text.includes("h264_");
-    hevc = text.includes("libx265") || text.includes("hevc_");
-    vp9 = text.includes("libvpx-vp9");
-    mp3 = text.includes("libmp3lame");
-    aac = text.includes(" aac ") || text.includes(" aac\n");
-    flac = text.includes(" flac ") || text.includes(" flac\n");
-  } catch {}
+  if (ffmpegFound) {
+    try {
+      const encRes = await runCommand("ffmpeg", ["-encoders"], { signal: options?.signal });
+      const text = `${encRes.stdout}\n${encRes.stderr}`;
+      h264 = text.includes("libx264") || text.includes("h264_");
+      hevc = text.includes("libx265") || text.includes("hevc_");
+      vp9 = text.includes("libvpx-vp9");
+      mp3 = text.includes("libmp3lame");
+      aac = text.includes(" aac ") || text.includes(" aac\n");
+      flac = text.includes(" flac ") || text.includes(" flac\n");
+    } catch {}
+  }
 
   // 5. Critical Filters
   let subtitlesLibass = false;
@@ -128,7 +140,7 @@ export async function runFfmpegDoctor(
   let boxblur = false;
   let showwavespic = false;
 
-  if (params?.checkFilters ?? true) {
+  if (ffmpegFound && (params?.checkFilters ?? true)) {
     [subtitlesLibass, loudnorm, silencedetect, boxblur, showwavespic] = await Promise.all([
       hasFilter("subtitles"),
       hasFilter("loudnorm"),

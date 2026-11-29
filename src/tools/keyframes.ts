@@ -38,7 +38,10 @@ export async function extractKeyframes(
   const output = await ensureOutputDir(outputPath);
 
   const probe = await probeMedia(input, { signal: options?.signal });
-  const duration = Math.max(1, probe.format.durationSeconds);
+  if (probe.videoStreams.length === 0) {
+    throw new Error(`Cannot extract keyframes from "${inputPath}": file contains no video streams.`);
+  }
+  const duration = Math.max(0.1, probe.format.durationSeconds);
 
   // Compute montage dimensions (e.g. 6 -> 3x2, 4 -> 2x2, 9 -> 3x3)
   const cols = count <= 3 ? count : Math.ceil(Math.sqrt(count));

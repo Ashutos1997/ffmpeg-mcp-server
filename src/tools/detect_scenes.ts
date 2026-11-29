@@ -53,6 +53,9 @@ export async function detectScenes(
 
   const input = await ensureFileExists(inputPath);
   const probe = await probeMedia(input, { signal: options?.signal });
+  if (probe.videoStreams.length === 0) {
+    throw new Error(`Cannot detect scenes in "${inputPath}": file contains no video streams.`);
+  }
   const totalDuration = Math.max(0.1, probe.format.durationSeconds);
 
   // Run scene change detection using select filter with showinfo output
@@ -126,16 +129,44 @@ export async function detectScenes(
 
   if (outputPath) {
     contactSheetPath = await ensureOutputDir(outputPath);
-    const count = scenes.length;
+
+    // Sample up to 24 evenly spaced scenes if a clip has dozens of rapid cuts
+    const maxTiles = 24;
+    const sheetScenes =
+      scenes.length <= maxTiles
+        ? scenes
+        : Array.from({ length: maxTiles }, (_, idx) =>
+            scenes[Math.floor((idx * scenes.length) / maxTiles)]
+          );
+
+    const count = sheetScenes.length;
     const cols = count <= 3 ? count : Math.ceil(Math.sqrt(count));
     const rows = Math.ceil(count / cols);
 
-    const sheetArgs: string[] = [
-      "-i", input,
-      "-vf", `select='eq(n\\,0)+gt(scene\\,${threshold})',scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2,tile=${cols}x${rows}`,
-      "-frames:v", "1",
-      "-y", contactSheetPath,
-    ];
+    const sheetArgs: string[] = [];
+    for (const scene of sheetScenes) {
+      sheetArgs.push("-ss", String(scene.startTimeSeconds), "-i", input);
+    }
+
+    if (count === 1) {
+      sheetArgs.push(
+        "-vf",
+        `trim=end_frame=1,scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2,setsar=1,tile=1x1`,
+        "-frames:v", "1",
+        "-y", contactSheetPath
+      );
+    } else {
+      const tileInputs: string[] = [];
+      const chainParts: string[] = [];
+      for (let i = 0; i < count; i++) {
+        chainParts.push(
+          `[${i}:v]trim=end_frame=1,scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2,setsar=1[s${i}]`
+        );
+        tileInputs.push(`[s${i}]`);
+      }
+      const filterComplex = `${chainParts.join(";")};${tileInputs.join("")}concat=n=${count}:v=1:a=0,tile=${cols}x${rows}[sheet]`;
+      sheetArgs.push("-filter_complex", filterComplex, "-map", "[sheet]", "-frames:v", "1", "-y", contactSheetPath);
+    }
 
     await runFfmpeg(sheetArgs, { signal: options?.signal });
 

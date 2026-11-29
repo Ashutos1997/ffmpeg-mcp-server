@@ -15,7 +15,7 @@ Supports cross-platform GPU hardware encoding (Apple Silicon, NVIDIA NVENC, Inte
 Run one command in your terminal to automatically detect and configure Claude Desktop, Cursor, Antigravity, and Claude Code:
 
 ```bash
-npx @ash_j1997/ffmpeg-mcp-server setup
+npx @ash_j1997/ffmpeg-mcp-server@latest setup
 ```
 
 The setup wizard auto-locates your AI clients' configuration files, safely injects the `@ash_j1997/ffmpeg-mcp-server` entry while preserving existing servers, and readies 20 studio tools immediately.
@@ -39,14 +39,14 @@ Add directly to your client configuration:
   "mcpServers": {
     "ffmpeg": {
       "command": "npx",
-      "args": ["-y", "@ash_j1997/ffmpeg-mcp-server"]
+      "args": ["-y", "@ash_j1997/ffmpeg-mcp-server@latest"]
     }
   }
 }
 ```
 
 * **Claude Desktop:** `~/Library/Application Support/Claude/claude_desktop_config.json` (Mac) or `%APPDATA%\Claude\claude_desktop_config.json` (Windows)
-* **Cursor / Windsurf:** Add as a stdio server with command `npx` and args `["-y", "@ash_j1997/ffmpeg-mcp-server"]`
+* **Cursor / Windsurf:** Add as a stdio server with command `npx` and args `["-y", "@ash_j1997/ffmpeg-mcp-server@latest"]`
 * **Antigravity:** `~/.gemini/config/mcp_config.json`
 
 ---

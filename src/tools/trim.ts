@@ -1,6 +1,12 @@
 import { z } from "zod";
-import { ensureFileExists, ensureOutputDir, runFfmpeg, FfmpegProgress } from "../utils/exec.js";
-import { detectHwAccel } from "../utils/hwaccel.js";
+import {
+  ensureFileExists,
+  ensureOutputDir,
+  getAudioCodecArgsForPath,
+  runFfmpeg,
+  FfmpegProgress,
+} from "../utils/exec.js";
+import { detectHwAccel, getVideoEncoderArgs } from "../utils/hwaccel.js";
 import { verifyMediaOutput, VerifiedMediaOutput } from "../utils/verification.js";
 import { probeMedia } from "./probe.js";
 
@@ -65,6 +71,10 @@ export async function trimMedia(
     );
   }
 
+  if (params.endTime && params.duration) {
+    throw new Error("Specify either 'endTime' or 'duration', not both.");
+  }
+
   let durationToCut: number | undefined;
 
   if (params.endTime) {
@@ -92,12 +102,24 @@ export async function trimMedia(
     args.push("-t", String(durationToCut));
   }
 
+  const hasVideo = probe.videoStreams.length > 0;
+  const hasAudio = probe.audioStreams.length > 0;
+
   if (params.accurateReencode) {
-    const hwInfo = await detectHwAccel();
-    if (hwInfo.isAvailable) {
-      args.push("-c:v", hwInfo.h264Encoder, "-b:v", "4M", "-c:a", "aac");
-    } else {
-      args.push("-c:v", "libx264", "-crf", "22", "-preset", "fast", "-c:a", "aac");
+    if (hasVideo) {
+      const hwInfo = await detectHwAccel();
+      const enc = getVideoEncoderArgs(hwInfo, {
+        useHardware: hwInfo.isAvailable,
+        bitrate: "4M",
+        crf: 22,
+        preset: "fast",
+      });
+      args.push(...enc.args, "-pix_fmt", "yuv420p");
+      if (hasAudio) {
+        args.push("-c:a", "aac", "-b:a", "192k");
+      }
+    } else if (hasAudio) {
+      args.push(...getAudioCodecArgsForPath(output));
     }
   } else {
     // Lossless instantaneous stream copy

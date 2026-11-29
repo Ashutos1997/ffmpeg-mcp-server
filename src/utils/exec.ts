@@ -49,6 +49,7 @@ export async function runCommand(
     let stdoutBuffer = "";
     let stderrBuffer = "";
     let timer: NodeJS.Timeout | null = null;
+    let killTimer: NodeJS.Timeout | null = null;
     let isCancelled = false;
 
     const cleanup = () => {
@@ -61,16 +62,30 @@ export async function runCommand(
       }
     };
 
-    const onAbort = () => {
-      isCancelled = true;
+    const clearKillTimer = () => {
+      if (killTimer) {
+        clearTimeout(killTimer);
+        killTimer = null;
+      }
+    };
+
+    const terminateChild = () => {
       try {
         child.kill("SIGTERM");
-        setTimeout(() => {
-          try {
-            child.kill("SIGKILL");
-          } catch {}
-        }, 1500);
+        if (!killTimer) {
+          killTimer = setTimeout(() => {
+            try {
+              child.kill("SIGKILL");
+            } catch {}
+          }, 1500);
+          killTimer.unref();
+        }
       } catch {}
+    };
+
+    const onAbort = () => {
+      isCancelled = true;
+      terminateChild();
     };
 
     if (options?.signal) {
@@ -80,14 +95,7 @@ export async function runCommand(
     if (options?.timeoutMs && options.timeoutMs > 0) {
       timer = setTimeout(() => {
         isCancelled = true;
-        try {
-          child.kill("SIGTERM");
-          setTimeout(() => {
-            try {
-              child.kill("SIGKILL");
-            } catch {}
-          }, 1500);
-        } catch {}
+        terminateChild();
         cleanup();
         reject(new Error(`Command timed out after ${options.timeoutMs}ms: ${command}`));
       }, options.timeoutMs);
@@ -123,11 +131,13 @@ export async function runCommand(
 
     child.on("error", (error: Error) => {
       cleanup();
+      clearKillTimer();
       reject(new Error(`Failed to launch ${command}: ${error.message}`));
     });
 
     child.on("close", (code: number | null) => {
       cleanup();
+      clearKillTimer();
 
       if (options?.onStdoutLine && stdoutBuffer.length > 0) {
         options.onStdoutLine(stdoutBuffer);
@@ -254,4 +264,32 @@ export async function ensureOutputDir(outputPath: string): Promise<string> {
   const dir = path.dirname(resolved);
   await fs.mkdir(dir, { recursive: true });
   return resolved;
+}
+
+/**
+ * Returns container-appropriate audio encoder flags for an output file path.
+ */
+export function getAudioCodecArgsForPath(outputPath: string): string[] {
+  const lower = outputPath.toLowerCase();
+  if (lower.endsWith(".wav")) {
+    return ["-c:a", "pcm_s16le"];
+  }
+  if (lower.endsWith(".mp3")) {
+    return ["-c:a", "libmp3lame", "-b:a", "192k"];
+  }
+  if (lower.endsWith(".flac")) {
+    return ["-c:a", "flac"];
+  }
+  if (lower.endsWith(".ogg") || lower.endsWith(".opus") || lower.endsWith(".webm")) {
+    return ["-c:a", "libopus", "-b:a", "128k"];
+  }
+  return ["-c:a", "aac", "-b:a", "192k"];
+}
+
+/**
+ * Returns true if the output path uses an MP4/MOV container supporting faststart.
+ */
+export function isMp4OrMovPath(outputPath: string): boolean {
+  const lower = outputPath.toLowerCase();
+  return lower.endsWith(".mp4") || lower.endsWith(".mov") || lower.endsWith(".m4v");
 }

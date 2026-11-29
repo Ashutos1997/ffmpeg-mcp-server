@@ -62,6 +62,9 @@ export async function addOverlay(
   const output = await ensureOutputDir(outputPath);
 
   const probe = await probeMedia(video, { signal: options?.signal });
+  if (probe.videoStreams.length === 0) {
+    throw new Error(`Cannot add overlay to "${videoPath}": file contains no video streams.`);
+  }
   const duration = probe.format.durationSeconds;
   const hasAudio = probe.audioStreams.length > 0;
 

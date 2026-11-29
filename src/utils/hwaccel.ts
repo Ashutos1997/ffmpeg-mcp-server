@@ -22,7 +22,8 @@ async function canEncodeWith(encoder: string): Promise<boolean> {
     await runCommand("ffmpeg", [
       "-v", "quiet",
       "-f", "lavfi",
-      "-i", "color=c=black:s=16x16:d=0.04",
+      "-i", "color=c=black:s=256x256:d=0.04",
+      "-pix_fmt", "yuv420p",
       "-c:v", encoder,
       "-f", "null",
       "-"
@@ -45,59 +46,34 @@ export async function detectHwAccel(): Promise<HwAccelInfo> {
   const detectedH264: string[] = [];
   const detectedHevc: string[] = [];
   const detectedTypes: HardwareType[] = [];
+  let probedSuccessfully = false;
 
   try {
     const res = await runCommand("ffmpeg", ["-encoders"]);
+    probedSuccessfully = true;
     const text = `${res.stdout}\n${res.stderr}`;
 
     const check = (enc: string) => text.includes(` ${enc} `) || text.includes(` ${enc}\n`);
+    const encoderMap: Array<{ type: HardwareType; h264: string; hevc: string }> = [
+      { type: "videotoolbox", h264: "h264_videotoolbox", hevc: "hevc_videotoolbox" },
+      { type: "nvenc", h264: "h264_nvenc", hevc: "hevc_nvenc" },
+      { type: "qsv", h264: "h264_qsv", hevc: "hevc_qsv" },
+      { type: "amf", h264: "h264_amf", hevc: "hevc_amf" },
+      { type: "vaapi", h264: "h264_vaapi", hevc: "hevc_vaapi" },
+    ];
 
-    if (check("h264_videotoolbox")) {
-      detectedH264.push("h264_videotoolbox");
-      if (!detectedTypes.includes("videotoolbox")) detectedTypes.push("videotoolbox");
-    }
-    if (check("hevc_videotoolbox")) {
-      detectedHevc.push("hevc_videotoolbox");
-      if (!detectedTypes.includes("videotoolbox")) detectedTypes.push("videotoolbox");
-    }
-
-    if (check("h264_nvenc")) {
-      detectedH264.push("h264_nvenc");
-      if (!detectedTypes.includes("nvenc")) detectedTypes.push("nvenc");
-    }
-    if (check("hevc_nvenc")) {
-      detectedHevc.push("hevc_nvenc");
-      if (!detectedTypes.includes("nvenc")) detectedTypes.push("nvenc");
-    }
-
-    if (check("h264_qsv")) {
-      detectedH264.push("h264_qsv");
-      if (!detectedTypes.includes("qsv")) detectedTypes.push("qsv");
-    }
-    if (check("hevc_qsv")) {
-      detectedHevc.push("hevc_qsv");
-      if (!detectedTypes.includes("qsv")) detectedTypes.push("qsv");
-    }
-
-    if (check("h264_amf")) {
-      detectedH264.push("h264_amf");
-      if (!detectedTypes.includes("amf")) detectedTypes.push("amf");
-    }
-    if (check("hevc_amf")) {
-      detectedHevc.push("hevc_amf");
-      if (!detectedTypes.includes("amf")) detectedTypes.push("amf");
-    }
-
-    if (check("h264_vaapi")) {
-      detectedH264.push("h264_vaapi");
-      if (!detectedTypes.includes("vaapi")) detectedTypes.push("vaapi");
-    }
-    if (check("hevc_vaapi")) {
-      detectedHevc.push("hevc_vaapi");
-      if (!detectedTypes.includes("vaapi")) detectedTypes.push("vaapi");
+    for (const entry of encoderMap) {
+      if (check(entry.h264)) {
+        detectedH264.push(entry.h264);
+        if (!detectedTypes.includes(entry.type)) detectedTypes.push(entry.type);
+      }
+      if (check(entry.hevc)) {
+        detectedHevc.push(entry.hevc);
+        if (!detectedTypes.includes(entry.type)) detectedTypes.push(entry.type);
+      }
     }
   } catch {
-    // If probing fails, fall back to software
+    // If probing fails, fall back to software without caching permanently
   }
 
   const isDarwin = os.platform() === "darwin";
@@ -154,7 +130,7 @@ export async function detectHwAccel(): Promise<HwAccelInfo> {
     }
   }
 
-  cachedInfo = {
+  const info: HwAccelInfo = {
     isAvailable: chosenType !== "none",
     h264Encoder,
     hevcEncoder,
@@ -166,7 +142,11 @@ export async function detectHwAccel(): Promise<HwAccelInfo> {
     },
   };
 
-  return cachedInfo;
+  if (probedSuccessfully) {
+    cachedInfo = info;
+  }
+
+  return info;
 }
 
 /**

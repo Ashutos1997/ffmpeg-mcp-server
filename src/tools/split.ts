@@ -55,6 +55,13 @@ export async function createSplitScreen(
     probeMedia(secondInput, { signal: options?.signal }),
   ]);
 
+  if (firstProbe.videoStreams.length === 0) {
+    throw new Error(`Cannot create split screen: first input "${firstVideoPath}" contains no video streams.`);
+  }
+  if (secondProbe.videoStreams.length === 0) {
+    throw new Error(`Cannot create split screen: second input "${secondVideoPath}" contains no video streams.`);
+  }
+
   const firstHasAudio = firstProbe.audioStreams.length > 0;
   const secondHasAudio = secondProbe.audioStreams.length > 0;
   const estimatedDuration = Math.max(firstProbe.format.durationSeconds, secondProbe.format.durationSeconds);

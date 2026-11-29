@@ -1,6 +1,13 @@
 import { z } from "zod";
-import { ensureFileExists, ensureOutputDir, runFfmpeg, FfmpegProgress } from "../utils/exec.js";
-import { detectHwAccel } from "../utils/hwaccel.js";
+import {
+  ensureFileExists,
+  ensureOutputDir,
+  getAudioCodecArgsForPath,
+  isMp4OrMovPath,
+  runFfmpeg,
+  FfmpegProgress,
+} from "../utils/exec.js";
+import { detectHwAccel, getVideoEncoderArgs } from "../utils/hwaccel.js";
 import { probeMedia } from "./probe.js";
 
 export const muxMediaSchema = z.object({
@@ -55,11 +62,17 @@ export async function muxMedia(
   const audio = await ensureFileExists(audioPath);
   const output = await ensureOutputDir(outputPath);
 
-  let expectedDuration: number | undefined;
-  try {
-    const probe = await probeMedia(video, { signal: options?.signal });
-    expectedDuration = probe.format.durationSeconds;
-  } catch {}
+  const [videoProbe, audioProbe] = await Promise.all([
+    probeMedia(video, { signal: options?.signal }),
+    probeMedia(audio, { signal: options?.signal }),
+  ]);
+  if (videoProbe.videoStreams.length === 0) {
+    throw new Error(`Cannot mux media: video file "${videoPath}" contains no video streams.`);
+  }
+  if (audioProbe.audioStreams.length === 0) {
+    throw new Error(`Cannot mux media: audio file "${audioPath}" contains no audio streams.`);
+  }
+  const expectedDuration = videoProbe.format.durationSeconds || undefined;
 
   const hwInfo = await detectHwAccel();
   const useHw = hardwareAcceleration && hwInfo.isAvailable;
@@ -90,22 +103,26 @@ export async function muxMedia(
   if (streamCopyVideo) {
     args.push("-c:v", "copy");
   } else {
-    args.push("-c:v", videoEncoder);
-    if (isHwUsed) {
-      args.push("-b:v", "4M", "-pix_fmt", "yuv420p");
-    } else {
-      args.push("-crf", "22", "-preset", "fast", "-pix_fmt", "yuv420p");
-    }
+    const enc = getVideoEncoderArgs(hwInfo, {
+      useHardware: useHw,
+      bitrate: "4M",
+      crf: 22,
+      preset: "fast",
+    });
+    args.push(...enc.args, "-pix_fmt", "yuv420p");
   }
 
   // Audio codec
-  args.push("-c:a", "aac", "-b:a", "192k");
+  args.push(...getAudioCodecArgsForPath(output));
 
   if (shortest) {
     args.push("-shortest");
   }
 
-  args.push("-movflags", "+faststart", "-y", output);
+  if (isMp4OrMovPath(output)) {
+    args.push("-movflags", "+faststart");
+  }
+  args.push("-y", output);
 
   const res = await runFfmpeg(args, {
     signal: options?.signal,

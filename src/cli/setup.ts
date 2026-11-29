@@ -1,23 +1,42 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { getPackageVersion } from "../utils/version.js";
 
 interface ConfigTarget {
   name: string;
   configPath: string;
-  type: "claude_desktop" | "cursor" | "antigravity" | "claude_code";
+  type: "claude_desktop" | "cursor" | "windsurf" | "antigravity" | "claude_code";
 }
 
-export async function runSetupCli(): Promise<void> {
+// Pin @latest so npx refreshes past stale entries in ~/.npm/_npx
+const FFMPEG_PACKAGE_SPEC = "@ash_j1997/ffmpeg-mcp-server@latest";
+
+function buildServerEntry() {
+  return {
+    command: "npx",
+    args: ["-y", FFMPEG_PACKAGE_SPEC],
+  };
+}
+
+function isPlainObject(value: unknown): value is Record<string, any> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export async function runSetupCli(options?: {
+  homeDir?: string;
+  platform?: NodeJS.Platform;
+}): Promise<void> {
+  const version = getPackageVersion();
   console.log(`
 ╔═══════════════════════════════════════════════════════════════╗
 ║   🎬 FFmpeg MCP Server - Automatic Client Setup Wizard        ║
-║   v0.7.1 • https://github.com/Ashutos1997/ffmpeg-mcp-server   ║
+║   v${version} • https://github.com/Ashutos1997/ffmpeg-mcp-server   ║
 ╚═══════════════════════════════════════════════════════════════╝
 `);
 
-  const home = os.homedir();
-  const platform = os.platform();
+  const home = options?.homeDir ?? os.homedir();
+  const platform = options?.platform ?? os.platform();
 
   const targets: ConfigTarget[] = [];
 
@@ -50,14 +69,21 @@ export async function runSetupCli(): Promise<void> {
     type: "cursor",
   });
 
-  // 3. Antigravity
+  // 3. Windsurf
+  targets.push({
+    name: "Windsurf (Global)",
+    configPath: path.join(home, ".codeium", "windsurf", "mcp_config.json"),
+    type: "windsurf",
+  });
+
+  // 4. Antigravity
   targets.push({
     name: "Antigravity (Global)",
     configPath: path.join(home, ".gemini", "config", "mcp_config.json"),
     type: "antigravity",
   });
 
-  // 4. Claude Code
+  // 5. Claude Code
   targets.push({
     name: "Claude Code",
     configPath: path.join(home, ".claude", "mcp.json"),
@@ -73,26 +99,36 @@ export async function runSetupCli(): Promise<void> {
 
     if (parentExists || fileExists) {
       try {
-        let config: any = {};
+        let config: Record<string, any> = {};
         if (fileExists) {
           const raw = fs.readFileSync(target.configPath, "utf8");
-          try {
-            config = JSON.parse(raw);
-          } catch {
-            config = {};
+          if (raw.trim().length > 0) {
+            let parsed: unknown;
+            try {
+              parsed = JSON.parse(raw);
+            } catch (parseErr: any) {
+              console.log(
+                `  ⚠ Skipped ${target.name}: invalid JSON in ${target.configPath} (${parseErr.message}). Fix the file manually to avoid overwriting existing MCP servers.`
+              );
+              continue;
+            }
+            if (!isPlainObject(parsed)) {
+              console.log(
+                `  ⚠ Skipped ${target.name}: expected JSON object in ${target.configPath}.`
+              );
+              continue;
+            }
+            config = parsed;
           }
         } else {
           fs.mkdirSync(parentDir, { recursive: true });
         }
 
-        if (!config.mcpServers) {
+        if (!isPlainObject(config.mcpServers)) {
           config.mcpServers = {};
         }
 
-        config.mcpServers["ffmpeg"] = {
-          command: "npx",
-          args: ["-y", "@ash_j1997/ffmpeg-mcp-server"],
-        };
+        config.mcpServers["ffmpeg"] = buildServerEntry();
 
         fs.writeFileSync(target.configPath, JSON.stringify(config, null, 2) + "\n", "utf8");
         console.log(`  ✓ Configured ${target.name} at:\n    ${target.configPath}`);
@@ -107,20 +143,17 @@ export async function runSetupCli(): Promise<void> {
     console.log("No existing AI client directories detected. Creating standard Claude Desktop configuration snippet:");
     const sampleConfig = {
       mcpServers: {
-        ffmpeg: {
-          command: "npx",
-          args: ["-y", "@ash_j1997/ffmpeg-mcp-server"],
-        },
+        ffmpeg: buildServerEntry(),
       },
     };
     console.log(JSON.stringify(sampleConfig, null, 2));
-    console.log("\nAdd this block to your Claude Desktop, Cursor, or Antigravity configuration.");
+    console.log("\nAdd this block to your Claude Desktop, Cursor, Windsurf, or Antigravity configuration.");
   } else {
     console.log(`\n🎉 Successfully configured ${configuredCount} AI client(s)!`);
-    console.log("Please restart your AI app (Claude Desktop / Cursor / Antigravity) to activate 20 FFmpeg tools.\n");
+    console.log("Please restart your AI app (Claude Desktop / Cursor / Windsurf / Antigravity) to activate 20 FFmpeg tools.\n");
   }
 }
 
-if (process.argv[1] && process.argv[1].endsWith("setup.js")) {
+if (process.argv[1] && path.basename(process.argv[1]) === "setup.js") {
   runSetupCli().catch(console.error);
 }

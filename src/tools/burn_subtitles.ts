@@ -74,6 +74,9 @@ export async function burnSubtitles(
   }
 
   const probe = await probeMedia(video, { signal: options?.signal });
+  if (probe.videoStreams.length === 0) {
+    throw new Error(`Cannot burn subtitles into "${videoPath}": file contains no video streams.`);
+  }
   const duration = probe.format.durationSeconds;
 
   const hwInfo = await detectHwAccel();

@@ -37,6 +37,16 @@ export interface ConcatMediaResult {
   verified?: VerifiedMediaOutput;
 }
 
+function parseSafeFps(fps?: string): string {
+  if (!fps || fps === "unknown") return "30";
+  const match = fps.match(/^(\d+(?:\.\d+)?)(?:\/(\d+(?:\.\d+)?))?$/);
+  if (!match) return "30";
+  const num = Number(match[1]);
+  const den = match[2] ? Number(match[2]) : 1;
+  if (!num || !den || num / den <= 0) return "30";
+  return fps;
+}
+
 function canUseLosslessConcat(probes: ProbeSummary[]): boolean {
   if (probes.length < 2) return true;
   const first = probes[0];
@@ -122,7 +132,7 @@ export async function concatMedia(
     if (allVideo) {
       const targetWidth = probes[0].videoStreams[0].width;
       const targetHeight = probes[0].videoStreams[0].height;
-      const targetFps = probes[0].videoStreams[0].fps || 30;
+      const targetFps = parseSafeFps(probes[0].videoStreams[0].fps);
 
       for (let i = 0; i < resolvedInputs.length; i++) {
         const hasAudio = probes[i].audioStreams.length > 0;
@@ -130,7 +140,8 @@ export async function concatMedia(
         if (hasAudio) {
           filterComplex += `[${i}:a]aformat=sample_rates=48000:channel_layouts=stereo[a${i}];`;
         } else {
-          filterComplex += `anullsrc=r=48000:cl=stereo,atrim=duration=${probes[i].format.durationSeconds}[a${i}];`;
+          const clipDuration = Math.max(0.05, probes[i].format.durationSeconds || 0);
+          filterComplex += `anullsrc=r=48000:cl=stereo,atrim=duration=${clipDuration}[a${i}];`;
         }
       }
 
@@ -143,9 +154,12 @@ export async function concatMedia(
 
       const hwInfo = await detectHwAccel();
       if (hwInfo.isAvailable) {
-        args.push("-c:v", hwInfo.h264Encoder, "-b:v", "4M", "-c:a", "aac", "-b:a", "192k");
+        args.push("-c:v", hwInfo.h264Encoder, "-b:v", "4M", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k");
       } else {
-        args.push("-c:v", "libx264", "-crf", "22", "-preset", "fast", "-c:a", "aac", "-b:a", "192k");
+        args.push("-c:v", "libx264", "-crf", "22", "-preset", "fast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k");
+      }
+      if (output.toLowerCase().endsWith(".mp4") || output.toLowerCase().endsWith(".mov")) {
+        args.push("-movflags", "+faststart");
       }
     } else {
       for (let i = 0; i < resolvedInputs.length; i++) {
@@ -224,9 +238,14 @@ export async function concatMedia(
     const args: string[] = ["-f", "concat", "-safe", "0", "-i", tmpManifest];
     args.push("-c", "copy", "-y", output);
 
+    const totalEstDuration = probes
+      ? probes.reduce((total, probe) => total + probe.format.durationSeconds, 0)
+      : undefined;
+
     const result = await runFfmpeg(args, {
       signal: options?.signal,
       onProgress: options?.onProgress,
+      expectedDurationSeconds: totalEstDuration,
     });
 
     const verified = await verifyMediaOutput(output, { signal: options?.signal });

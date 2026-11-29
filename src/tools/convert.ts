@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ensureFileExists, ensureOutputDir, runFfmpeg, FfmpegProgress } from "../utils/exec.js";
-import { detectHwAccel } from "../utils/hwaccel.js";
+import { detectHwAccel, getVideoEncoderArgs } from "../utils/hwaccel.js";
 import { verifyMediaOutput, VerifiedMediaOutput } from "../utils/verification.js";
 import { probeMedia } from "./probe.js";
 
@@ -63,7 +63,11 @@ export async function convertMedia(
   } catch {}
 
   const hwInfo = await detectHwAccel();
-  const useHw = params.hardwareAcceleration ?? hwInfo.isAvailable;
+  // Explicit CRF requests software rate control unless hardwareAcceleration was explicitly forced
+  const useHw =
+    params.crf !== undefined && params.hardwareAcceleration !== true
+      ? false
+      : (params.hardwareAcceleration ?? hwInfo.isAvailable);
 
   const preset = params.preset || "auto";
   const args: string[] = ["-i", input];
@@ -79,39 +83,31 @@ export async function convertMedia(
     const filter = `${fps}${scale},split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse`;
 
     args.push("-vf", filter);
-  } else if (preset === "instagram_reel") {
-    if (useHw && hwInfo.isAvailable) {
-      encoderUsed = hwInfo.h264Encoder;
-      args.push("-c:v", hwInfo.h264Encoder, "-b:v", "4M");
-      isHwUsed = true;
-    } else {
-      encoderUsed = "libx264";
-      args.push("-c:v", "libx264", "-crf", String(params.crf ?? 22), "-preset", "medium");
-    }
+  } else if (preset === "instagram_reel" || preset === "youtube_shorts") {
+    const isShorts = preset === "youtube_shorts";
+    const enc = getVideoEncoderArgs(hwInfo, {
+      useHardware: useHw,
+      bitrate: isShorts ? "6M" : "4M",
+      crf: params.crf ?? (isShorts ? 21 : 22),
+      preset: "medium",
+    });
+    encoderUsed = enc.encoder;
+    isHwUsed = enc.isHardware;
+    args.push(...enc.args);
+
     const filter = "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black";
-    args.push("-vf", filter, "-r", String(params.fps ?? 30));
-    args.push("-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart");
-  } else if (preset === "youtube_shorts") {
-    if (useHw && hwInfo.isAvailable) {
-      encoderUsed = hwInfo.h264Encoder;
-      args.push("-c:v", hwInfo.h264Encoder, "-b:v", "6M");
-      isHwUsed = true;
-    } else {
-      encoderUsed = "libx264";
-      args.push("-c:v", "libx264", "-crf", String(params.crf ?? 21), "-preset", "medium");
-    }
-    const filter = "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black";
-    args.push("-vf", filter, "-r", String(params.fps ?? 60));
+    args.push("-vf", filter, "-r", String(params.fps ?? (isShorts ? 60 : 30)));
     args.push("-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart");
   } else if (preset === "web_mp4" || (preset === "auto" && output.toLowerCase().endsWith(".mp4"))) {
-    if (useHw && hwInfo.isAvailable) {
-      encoderUsed = hwInfo.h264Encoder;
-      args.push("-c:v", hwInfo.h264Encoder, "-b:v", "4M");
-      isHwUsed = true;
-    } else {
-      encoderUsed = "libx264";
-      args.push("-c:v", "libx264", "-crf", String(params.crf ?? 23), "-preset", "medium");
-    }
+    const enc = getVideoEncoderArgs(hwInfo, {
+      useHardware: useHw,
+      bitrate: "4M",
+      crf: params.crf ?? 23,
+      preset: "medium",
+    });
+    encoderUsed = enc.encoder;
+    isHwUsed = enc.isHardware;
+    args.push(...enc.args);
     args.push("-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart");
 
     if (params.resolution) {
@@ -122,18 +118,33 @@ export async function convertMedia(
     }
   } else if (preset === "webm" || (preset === "auto" && output.toLowerCase().endsWith(".webm"))) {
     encoderUsed = "libvpx-vp9";
-    args.push("-c:v", "libvpx-vp9", "-crf", String(params.crf ?? 30), "-b:v", "0", "-c:a", "libopus", "-b:a", "128k");
+    args.push(
+      "-c:v", "libvpx-vp9",
+      "-crf", String(params.crf ?? 30),
+      "-b:v", "0",
+      "-row-mt", "1",
+      "-deadline", "good",
+      "-cpu-used", "2",
+      "-c:a", "libopus",
+      "-b:a", "128k"
+    );
 
     if (params.resolution) {
       args.push("-vf", `scale=${params.resolution.replace("x", ":")}`);
     }
+    if (params.fps) {
+      args.push("-r", String(params.fps));
+    }
   } else {
     encoderUsed = "copy/default";
-    if (params.crf) {
+    if (params.crf !== undefined) {
       args.push("-crf", String(params.crf));
     }
     if (params.resolution) {
       args.push("-vf", `scale=${params.resolution.replace("x", ":")}`);
+    }
+    if (params.fps) {
+      args.push("-r", String(params.fps));
     }
   }
 

@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { ensureFileExists, ensureOutputDir, runFfmpeg, FfmpegProgress } from "../utils/exec.js";
+import {
+  ensureFileExists,
+  ensureOutputDir,
+  getAudioCodecArgsForPath,
+  isMp4OrMovPath,
+  runFfmpeg,
+  FfmpegProgress,
+} from "../utils/exec.js";
 import { verifyMediaOutput, VerifiedMediaOutput } from "../utils/verification.js";
 import { probeMedia } from "./probe.js";
 
@@ -66,18 +73,13 @@ export async function normalizeAudio(
   const args: string[] = ["-i", input, "-af", audioFilter];
 
   if (isVideo) {
-    // Lossless copy for video stream, encode audio to AAC
-    args.push("-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart");
-  } else {
-    const isWav = output.toLowerCase().endsWith(".wav");
-    const isMp3 = output.toLowerCase().endsWith(".mp3");
-    if (isWav) {
-      args.push("-c:a", "pcm_s16le");
-    } else if (isMp3) {
-      args.push("-c:a", "libmp3lame", "-b:a", "192k");
-    } else {
-      args.push("-c:a", "aac", "-b:a", "192k");
+    // Lossless copy for video stream, encode audio cleanly
+    args.push("-c:v", "copy", ...getAudioCodecArgsForPath(output));
+    if (isMp4OrMovPath(output)) {
+      args.push("-movflags", "+faststart");
     }
+  } else {
+    args.push(...getAudioCodecArgsForPath(output));
   }
 
   args.push("-y", output);
