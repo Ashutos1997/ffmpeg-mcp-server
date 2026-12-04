@@ -8,6 +8,7 @@ import {
   FfmpegProgress,
 } from "../utils/exec.js";
 import { detectHwAccel, getVideoEncoderArgs } from "../utils/hwaccel.js";
+import { verifyMediaOutput } from "../utils/verification.js";
 import { probeMedia } from "./probe.js";
 
 export const muxMediaSchema = z.object({
@@ -130,6 +131,8 @@ export async function muxMedia(
     expectedDurationSeconds: expectedDuration,
   });
 
+  const verified = await verifyMediaOutput(output, { signal: options?.signal });
+
   return {
     success: true,
     outputPath: output,
@@ -140,6 +143,7 @@ export async function muxMedia(
     shortest,
     commandExecuted: res.command,
     durationSeconds: res.durationSeconds,
+    verified,
   };
 }
 

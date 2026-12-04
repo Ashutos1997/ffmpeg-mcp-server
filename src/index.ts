@@ -335,7 +335,7 @@ server.tool(
         content: [
           {
             type: "text",
-            text: `Successfully added subtitle track:\nOutput: ${result.outputPath}\nSubtitles Source: ${result.subtitlesApplied}\nCodec: ${result.subtitleCodec}\nCommand: ${result.commandExecuted}`,
+            text: `Successfully added subtitle track:\nOutput: ${result.outputPath}\nSubtitles Source: ${result.subtitlesApplied}\nCodec: ${result.subtitleCodec}\nCommand: ${result.commandExecuted}${formatVerified(result.verified)}`,
           },
         ],
       };
@@ -361,7 +361,7 @@ server.tool(
         content: [
           {
             type: "text",
-            text: `Successfully adjusted playback speed:\nOutput: ${result.outputPath}\nMultiplier: ${result.speedMultiplier}x\nCommand: ${result.commandExecuted}`,
+            text: `Successfully adjusted playback speed:\nOutput: ${result.outputPath}\nMultiplier: ${result.speedMultiplier}x\nCommand: ${result.commandExecuted}${formatVerified(result.verified)}`,
           },
         ],
       };
@@ -423,7 +423,7 @@ server.tool(
         content: [
           {
             type: "text",
-            text: `Successfully trimmed silence:\nOutput: ${result.outputPath}\nMode: ${result.mode}\nOriginal Duration: ${result.originalDurationSeconds}s\nNew Duration: ${result.newDurationSeconds}s (Saved ${result.timeSavedSeconds}s of dead air)\nCommand: ${result.commandExecuted}`,
+            text: `Successfully trimmed silence:\nOutput: ${result.outputPath}\nMode: ${result.mode}\nOriginal Duration: ${result.originalDurationSeconds}s\nNew Duration: ${result.newDurationSeconds}s (Saved ${result.timeSavedSeconds}s of dead air)\nCommand: ${result.commandExecuted}${formatVerified(result.verified)}`,
           },
         ],
       };
@@ -449,7 +449,7 @@ server.tool(
         content: [
           {
             type: "text",
-            text: `Successfully created split-screen video:\nOutput: ${result.outputPath}\nLayout: ${result.layout} (${result.resolution})\nAudio Source: ${result.audioSource}\nSubtitles: ${result.subtitlesEmbedded}\nEncoder: ${result.encoderUsed} (Hardware Accelerated: ${result.hardwareAccelerated})\nCommand: ${result.commandExecuted}`,
+            text: `Successfully created split-screen video:\nOutput: ${result.outputPath}\nLayout: ${result.layout} (${result.resolution})\nAudio Source: ${result.audioSource}\nSubtitles: ${result.subtitlesEmbedded}\nEncoder: ${result.encoderUsed} (Hardware Accelerated: ${result.hardwareAccelerated})\nCommand: ${result.commandExecuted}${formatVerified(result.verified)}`,
           },
         ],
       };
@@ -475,7 +475,7 @@ server.tool(
         content: [
           {
             type: "text",
-            text: `Successfully burned subtitles into video:\nOutput: ${result.outputPath}\nSubtitles: ${result.subtitlesBurned}\nFont Size: ${result.fontSize}pt (${result.fontColor})\nEncoder: ${result.encoderUsed} (Hardware Accelerated: ${result.hardwareAccelerated})\nCommand: ${result.commandExecuted}`,
+            text: `Successfully burned subtitles into video:\nOutput: ${result.outputPath}\nSubtitles: ${result.subtitlesBurned}\nFont Size: ${result.fontSize}pt (${result.fontColor})\nEncoder: ${result.encoderUsed} (Hardware Accelerated: ${result.hardwareAccelerated})\nCommand: ${result.commandExecuted}${formatVerified(result.verified)}`,
           },
         ],
       };
@@ -557,7 +557,7 @@ server.tool(
         content: [
           {
             type: "text",
-            text: `Successfully added overlay:\nOutput: ${result.outputPath}\nPosition: ${result.position} (padding: ${result.padding}px)\nOpacity: ${result.opacity}\nEncoder: ${result.encoderUsed} (Hardware Accelerated: ${result.hardwareAccelerated})\nCommand: ${result.commandExecuted}`,
+            text: `Successfully added overlay:\nOutput: ${result.outputPath}\nPosition: ${result.position} (padding: ${result.padding}px)\nOpacity: ${result.opacity}\nEncoder: ${result.encoderUsed} (Hardware Accelerated: ${result.hardwareAccelerated})\nCommand: ${result.commandExecuted}${formatVerified(result.verified)}`,
           },
         ],
       };
@@ -583,7 +583,7 @@ server.tool(
         content: [
           {
             type: "text",
-            text: `Successfully muxed media:\nOutput: ${result.outputPath}\nMode: ${result.mode}\nEncoder: ${result.encoderUsed}\nCommand: ${result.commandExecuted}`,
+            text: `Successfully muxed media:\nOutput: ${result.outputPath}\nMode: ${result.mode}\nEncoder: ${result.encoderUsed}\nCommand: ${result.commandExecuted}${formatVerified(result.verified)}`,
           },
         ],
       };

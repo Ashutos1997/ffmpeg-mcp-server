@@ -1,6 +1,14 @@
 import { z } from "zod";
-import { runFfmpeg, ensureFileExists, ensureOutputDir, FfmpegProgress } from "../utils/exec.js";
-import { detectHwAccel } from "../utils/hwaccel.js";
+import {
+  runFfmpeg,
+  ensureFileExists,
+  ensureOutputDir,
+  getAudioCodecArgsForPath,
+  isMp4OrMovPath,
+  FfmpegProgress,
+} from "../utils/exec.js";
+import { detectHwAccel, getVideoEncoderArgs } from "../utils/hwaccel.js";
+import { verifyMediaOutput } from "../utils/verification.js";
 import { probeMedia } from "./probe.js";
 
 export const changeSpeedSchema = z.object({
@@ -35,44 +43,56 @@ export async function changeSpeed(
   const input = await ensureFileExists(inputPath);
   const output = await ensureOutputDir(outputPath);
 
-  let expectedDuration: number | undefined;
-  let hasAudio = false;
-  try {
-    const probe = await probeMedia(input, { signal: options?.signal });
-    if (probe.format.durationSeconds > 0) {
-      expectedDuration = probe.format.durationSeconds / speed;
+  const probe = await probeMedia(input, { signal: options?.signal });
+  const hasVideo = probe.videoStreams.length > 0;
+  const hasAudio = probe.audioStreams.length > 0;
+  const expectedDuration =
+    probe.format.durationSeconds > 0 ? probe.format.durationSeconds / speed : undefined;
+
+  if (!hasVideo && !hasAudio) {
+    throw new Error(`Cannot change speed of "${inputPath}": file contains no video or audio streams.`);
+  }
+  if (!hasVideo && muteAudio) {
+    throw new Error(`Cannot mute audio when changing speed of audio-only file "${inputPath}".`);
+  }
+
+  const args: string[] = ["-i", input];
+
+  if (hasVideo) {
+    const hwInfo = await detectHwAccel();
+    const videoFilter = `setpts=${(1 / speed).toFixed(6)}*PTS`;
+    args.push("-filter:v", videoFilter);
+
+    if (muteAudio || !hasAudio) {
+      args.push("-an");
+    } else {
+      args.push("-filter:a", getAtempoFilter(speed));
     }
-    hasAudio = probe.audioStreams.length > 0;
-  } catch {}
 
-  const hwInfo = await detectHwAccel();
-  const videoFilter = `setpts=${(1 / speed).toFixed(6)}*PTS`;
-  const args: string[] = ["-i", input, "-filter:v", videoFilter];
+    const enc = getVideoEncoderArgs(hwInfo, {
+      useHardware: hwInfo.isAvailable,
+      bitrate: "4M",
+      crf: 22,
+      preset: "fast",
+    });
+    args.push(...enc.args, "-pix_fmt", "yuv420p");
 
-  if (muteAudio || !hasAudio) {
-    args.push("-an");
+    if (isMp4OrMovPath(output)) {
+      args.push("-movflags", "+faststart");
+    }
   } else {
-    const audioFilter = getAtempoFilter(speed);
-    args.push("-filter:a", audioFilter);
+    args.push("-filter:a", getAtempoFilter(speed), ...getAudioCodecArgsForPath(output));
   }
 
-  if (hwInfo.isAvailable) {
-    args.push("-c:v", hwInfo.h264Encoder, "-b:v", "4M");
-  } else {
-    args.push("-c:v", "libx264", "-crf", "22", "-preset", "fast");
-  }
-
-  args.push(
-    "-pix_fmt", "yuv420p",
-    "-movflags", "+faststart",
-    "-y", output
-  );
+  args.push("-y", output);
 
   const result = await runFfmpeg(args, {
     signal: options?.signal,
     onProgress: options?.onProgress,
     expectedDurationSeconds: expectedDuration,
   });
+
+  const verified = await verifyMediaOutput(output, { signal: options?.signal });
 
   return {
     success: true,
@@ -81,5 +101,6 @@ export async function changeSpeed(
     audioMuted: muteAudio,
     commandExecuted: result.command,
     durationSeconds: result.durationSeconds,
+    verified,
   };
 }

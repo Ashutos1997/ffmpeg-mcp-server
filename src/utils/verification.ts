@@ -1,5 +1,8 @@
 import fs from "node:fs/promises";
+import { formatFileSize } from "./exec.js";
 import { probeMedia } from "../tools/probe.js";
+
+export { formatFileSize };
 
 export interface VerifiedMediaOutput {
   verified: boolean;
@@ -22,13 +25,6 @@ export interface VerifiedMediaOutput {
     channels: number;
     bitrateKbps?: number;
   };
-}
-
-export function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 /**

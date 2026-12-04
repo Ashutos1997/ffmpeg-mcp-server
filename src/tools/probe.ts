@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ensureFileExists, runCommand } from "../utils/exec.js";
+import { ensureFileExists, formatFileSize, runCommand } from "../utils/exec.js";
 
 export const probeMediaSchema = z.object({
   inputPath: z.string().describe("Path to the media file to inspect (e.g. './video.mp4')"),
@@ -36,13 +36,6 @@ export interface ProbeSummary {
     codec: string;
     language?: string;
   }>;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 export async function probeMedia(
@@ -104,7 +97,7 @@ export async function probeMedia(
       formatName: format.format_name || "unknown",
       durationSeconds: Math.round(duration * 100) / 100,
       sizeBytes: size,
-      sizeFormatted: formatBytes(size),
+      sizeFormatted: formatFileSize(size),
       bitrateKbps: Math.round(bitRate / 1000),
     },
     videoStreams,

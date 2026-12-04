@@ -1,6 +1,13 @@
 import { z } from "zod";
-import { ensureFileExists, ensureOutputDir, runFfmpeg, FfmpegProgress } from "../utils/exec.js";
-import { detectHwAccel } from "../utils/hwaccel.js";
+import {
+  ensureFileExists,
+  ensureOutputDir,
+  isMp4OrMovPath,
+  runFfmpeg,
+  FfmpegProgress,
+} from "../utils/exec.js";
+import { detectHwAccel, getVideoEncoderArgs } from "../utils/hwaccel.js";
+import { verifyMediaOutput } from "../utils/verification.js";
 import { probeMedia } from "./probe.js";
 
 export const addOverlaySchema = z.object({
@@ -70,7 +77,12 @@ export async function addOverlay(
 
   const hwInfo = await detectHwAccel();
   const useHw = hardwareAcceleration && hwInfo.isAvailable;
-  const videoEncoder = useHw ? hwInfo.h264Encoder : "libx264";
+  const enc = getVideoEncoderArgs(hwInfo, {
+    useHardware: useHw,
+    bitrate: "4M",
+    crf: 22,
+    preset: "fast",
+  });
 
   // Build overlay filter chain
   let overlayFilterChain = "[1:v]";
@@ -115,14 +127,12 @@ export async function addOverlay(
     args.push("-map", "0:a?", "-c:a", "copy");
   }
 
-  args.push("-c:v", videoEncoder);
-  if (useHw) {
-    args.push("-b:v", "4M", "-pix_fmt", "yuv420p");
-  } else {
-    args.push("-crf", "22", "-preset", "fast", "-pix_fmt", "yuv420p");
-  }
+  args.push(...enc.args, "-pix_fmt", "yuv420p");
 
-  args.push("-movflags", "+faststart", "-y", output);
+  if (isMp4OrMovPath(output)) {
+    args.push("-movflags", "+faststart");
+  }
+  args.push("-y", output);
 
   const res = await runFfmpeg(args, {
     signal: options?.signal,
@@ -130,15 +140,18 @@ export async function addOverlay(
     expectedDurationSeconds: duration,
   });
 
+  const verified = await verifyMediaOutput(output, { signal: options?.signal });
+
   return {
     success: true,
     outputPath: output,
     position,
     padding,
     opacity,
-    encoderUsed: videoEncoder,
-    hardwareAccelerated: useHw,
+    encoderUsed: enc.encoder,
+    hardwareAccelerated: enc.isHardware,
     commandExecuted: res.command,
     durationSeconds: res.durationSeconds,
+    verified,
   };
 }

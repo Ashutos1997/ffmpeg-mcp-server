@@ -1,7 +1,16 @@
 import { z } from "zod";
-import { ensureFileExists, ensureOutputDir, runCommand, runFfmpeg, FfmpegProgress } from "../utils/exec.js";
+import {
+  ensureFileExists,
+  ensureOutputDir,
+  getAudioCodecArgsForPath,
+  isMp4OrMovPath,
+  runCommand,
+  runFfmpeg,
+  FfmpegProgress,
+} from "../utils/exec.js";
 import { probeMedia } from "./probe.js";
-import { detectHwAccel } from "../utils/hwaccel.js";
+import { detectHwAccel, getVideoEncoderArgs } from "../utils/hwaccel.js";
+import { verifyMediaOutput, VerifiedMediaOutput } from "../utils/verification.js";
 
 export const trimSilenceSchema = z.object({
   inputPath: z.string().describe("Path to the source audio or video file."),
@@ -109,19 +118,23 @@ export async function trimSilence(
     }
 
     const hwInfo = await detectHwAccel();
+    const enc = getVideoEncoderArgs(hwInfo, {
+      useHardware: hwInfo.isAvailable,
+      bitrate: "4M",
+      crf: 22,
+      preset: "fast",
+    });
     const ffmpegArgs: string[] = ["-ss", startTime.toFixed(3), "-i", input];
 
     if (endTime < originalDuration) {
       ffmpegArgs.push("-t", Math.max(0.05, endTime - startTime).toFixed(3));
     }
 
-    if (hwInfo.isAvailable) {
-      ffmpegArgs.push("-c:v", hwInfo.h264Encoder, "-b:v", "4M", "-c:a", "aac", "-b:a", "192k");
-    } else {
-      ffmpegArgs.push("-c:v", "libx264", "-crf", "22", "-preset", "fast", "-c:a", "aac", "-b:a", "192k");
+    ffmpegArgs.push(...enc.args, "-c:a", "aac", "-b:a", "192k", "-pix_fmt", "yuv420p");
+    if (isMp4OrMovPath(output)) {
+      ffmpegArgs.push("-movflags", "+faststart");
     }
-
-    ffmpegArgs.push("-pix_fmt", "yuv420p", "-movflags", "+faststart", "-y", output);
+    ffmpegArgs.push("-y", output);
 
     const res = await runFfmpeg(ffmpegArgs, {
       signal: options?.signal,
@@ -139,7 +152,12 @@ export async function trimSilence(
       audioFilter = `silenceremove=stop_periods=-1:stop_duration=${minDuration}:stop_threshold=${thresholdDb}dB`;
     }
 
-    const ffmpegArgs: string[] = ["-i", input, "-af", audioFilter, "-y", output];
+    const ffmpegArgs: string[] = [
+      "-i", input,
+      "-af", audioFilter,
+      ...getAudioCodecArgsForPath(output),
+      "-y", output,
+    ];
 
     const res = await runFfmpeg(ffmpegArgs, {
       signal: options?.signal,
@@ -150,11 +168,12 @@ export async function trimSilence(
     durationSeconds = res.durationSeconds;
   }
 
+  let verified: VerifiedMediaOutput | undefined;
   let timeSaved = 0;
   let newDuration = originalDuration;
   try {
-    const newProbe = await probeMedia(output, { signal: options?.signal });
-    newDuration = newProbe.format.durationSeconds;
+    verified = await verifyMediaOutput(output, { signal: options?.signal });
+    newDuration = verified.durationSeconds;
     timeSaved = Number(Math.max(0, originalDuration - newDuration).toFixed(2));
   } catch {
     // Optional
@@ -170,5 +189,6 @@ export async function trimSilence(
     thresholdDb,
     commandExecuted,
     durationSeconds,
+    verified,
   };
 }

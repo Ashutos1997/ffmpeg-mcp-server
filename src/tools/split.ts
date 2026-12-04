@@ -1,6 +1,14 @@
 import { z } from "zod";
-import { ensureFileExists, ensureOutputDir, runFfmpeg, FfmpegProgress } from "../utils/exec.js";
-import { detectHwAccel } from "../utils/hwaccel.js";
+import {
+  ensureFileExists,
+  ensureOutputDir,
+  isMp4OrMovPath,
+  parseSafeFps,
+  runFfmpeg,
+  FfmpegProgress,
+} from "../utils/exec.js";
+import { detectHwAccel, getVideoEncoderArgs } from "../utils/hwaccel.js";
+import { verifyMediaOutput } from "../utils/verification.js";
 import { probeMedia } from "./probe.js";
 
 export const splitScreenSchema = z.object({
@@ -68,26 +76,24 @@ export async function createSplitScreen(
 
   const hwInfo = await detectHwAccel();
   const useHw = hardwareAcceleration && hwInfo.isAvailable;
-  const isHwUsed = useHw;
-  const videoEncoder = isHwUsed ? hwInfo.h264Encoder : "libx264";
+  const enc = getVideoEncoderArgs(hwInfo, {
+    useHardware: useHw,
+    bitrate: "4M",
+    crf: 22,
+    preset: "fast",
+  });
 
-  // Compute dimensions per tile
-  let filter = "";
-  let totalResolution = "1080x1920";
+  // Normalize tile framerates to prevent vstack/hstack drift on mixed or VFR inputs
+  const targetFps = parseSafeFps(firstProbe.videoStreams[0].fps);
 
-  if (layout === "vertical_9_16") {
-    // 1080x1920 total -> each tile is 1080x960
-    totalResolution = "1080x1920";
-    filter = "[0:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,setsar=1[v0];[1:v]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,setsar=1[v1];[v0][v1]vstack=inputs=2[outv]";
-  } else if (layout === "horizontal_16_9") {
-    // 1920x1080 total -> each tile is 960x1080
-    totalResolution = "1920x1080";
-    filter = "[0:v]scale=960:1080:force_original_aspect_ratio=increase,crop=960:1080,setsar=1[v0];[1:v]scale=960:1080:force_original_aspect_ratio=increase,crop=960:1080,setsar=1[v1];[v0][v1]hstack=inputs=2[outv]";
-  } else {
-    // square_1_1 -> 1080x1080 total -> each tile is 1080x540
-    totalResolution = "1080x1080";
-    filter = "[0:v]scale=1080:540:force_original_aspect_ratio=increase,crop=1080:540,setsar=1[v0];[1:v]scale=1080:540:force_original_aspect_ratio=increase,crop=1080:540,setsar=1[v1];[v0][v1]vstack=inputs=2[outv]";
-  }
+  const layoutDims: Record<string, { tileW: number; tileH: number; total: string; stack: string }> = {
+    vertical_9_16: { tileW: 1080, tileH: 960, total: "1080x1920", stack: "vstack=inputs=2" },
+    horizontal_16_9: { tileW: 960, tileH: 1080, total: "1920x1080", stack: "hstack=inputs=2" },
+    square_1_1: { tileW: 1080, tileH: 540, total: "1080x1080", stack: "vstack=inputs=2" },
+  };
+  const cfg = layoutDims[layout] || layoutDims.vertical_9_16;
+  const totalResolution = cfg.total;
+  let filter = `[0:v]scale=${cfg.tileW}:${cfg.tileH}:force_original_aspect_ratio=increase,crop=${cfg.tileW}:${cfg.tileH},setsar=1,fps=${targetFps}[v0];[1:v]scale=${cfg.tileW}:${cfg.tileH}:force_original_aspect_ratio=increase,crop=${cfg.tileW}:${cfg.tileH},setsar=1,fps=${targetFps}[v1];[v0][v1]${cfg.stack}[outv]`;
 
   const args: string[] = ["-i", firstInput, "-i", secondInput];
 
@@ -125,28 +131,29 @@ export async function createSplitScreen(
 
   if (hasSubtitles) {
     args.push("-map", "2:s");
-    const isMp4 = output.toLowerCase().endsWith(".mp4") || output.toLowerCase().endsWith(".mov");
-    args.push("-c:s", isMp4 ? "mov_text" : "srt");
+    const isMp4 = isMp4OrMovPath(output);
+    const subCodec = isMp4 ? "mov_text" : output.toLowerCase().endsWith(".webm") ? "webvtt" : "srt";
+    args.push("-c:s", subCodec);
   }
 
-  args.push("-c:v", videoEncoder);
-  if (isHwUsed) {
-    args.push("-b:v", "4M", "-pix_fmt", "yuv420p");
-  } else {
-    args.push("-crf", "22", "-preset", "fast", "-pix_fmt", "yuv420p");
-  }
+  args.push(...enc.args, "-pix_fmt", "yuv420p");
 
   if (audioMapped) {
     args.push("-c:a", "aac", "-b:a", "192k");
   }
 
-  args.push("-movflags", "+faststart", "-y", output);
+  if (isMp4OrMovPath(output)) {
+    args.push("-movflags", "+faststart");
+  }
+  args.push("-y", output);
 
   const res = await runFfmpeg(args, {
     signal: options?.signal,
     onProgress: options?.onProgress,
     expectedDurationSeconds: estimatedDuration,
   });
+
+  const verified = await verifyMediaOutput(output, { signal: options?.signal });
 
   return {
     success: true,
@@ -155,9 +162,10 @@ export async function createSplitScreen(
     resolution: totalResolution,
     audioSource,
     subtitlesEmbedded: hasSubtitles,
-    encoderUsed: videoEncoder,
-    hardwareAccelerated: isHwUsed,
+    encoderUsed: enc.encoder,
+    hardwareAccelerated: enc.isHardware,
     commandExecuted: res.command,
     durationSeconds: res.durationSeconds,
+    verified,
   };
 }

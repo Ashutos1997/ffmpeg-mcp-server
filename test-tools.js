@@ -27,6 +27,7 @@ import { detectScenes } from "./dist/tools/detect_scenes.js";
 import { runFfmpegDoctor } from "./dist/tools/doctor.js";
 import { runSetupCli } from "./dist/cli/setup.js";
 import { detectHwAccel } from "./dist/utils/hwaccel.js";
+import { escapeFilterPath, getImageMimeType } from "./dist/utils/exec.js";
 import { getPackageVersion } from "./dist/utils/version.js";
 
 const execAsync = promisify(execFile);
@@ -65,7 +66,9 @@ const testFiles = [
   "./test_silent.mp4",
   "./test_trimmed_clamped.mp4",
   "./test_trimmed_audio.wav",
+  "./test_speed_audio.wav",
   "./test_thumb_clamped.png",
+  "./test_thumb.jpg",
   "./test_speed_silent.mp4",
   "./test_silence_long_tail.mp4",
   "./test_silence_long_tail_cut.mp4",
@@ -522,8 +525,8 @@ async function runTests() {
 
   console.log("\n=== Testing 21 (NEW): AbortSignal Cancellation ===");
   const controller = new AbortController();
-  // Abort after 50ms to ensure process is actively running when killed
-  setTimeout(() => controller.abort(), 50);
+  // Abort on the first progress event (with a fallback timer) so cancellation kills an active ffmpeg process
+  const fallbackAbortTimer = setTimeout(() => controller.abort(), 2000);
   try {
     await convertMedia(
       {
@@ -531,7 +534,10 @@ async function runTests() {
         outputPath: "./test_cancelled.mp4",
         preset: "webm",
       },
-      { signal: controller.signal }
+      {
+        signal: controller.signal,
+        onProgress: () => controller.abort(),
+      }
     );
     throw new Error("Cancellation test failed: process did not abort!");
   } catch (err) {
@@ -540,6 +546,8 @@ async function runTests() {
     } else {
       throw err;
     }
+  } finally {
+    clearTimeout(fallbackAbortTimer);
   }
 
   console.log("\n=== Testing 22 (NEW): ffmpeg_doctor (System & Filter Diagnostics) ===");
@@ -691,7 +699,67 @@ async function runTests() {
   }
   console.log("✓ Regression guards verified (version, CRF/FPS, audio trim, stream guards, silence tail, scene sheet, setup JSON safety)");
 
-  console.log("\n🎉 ALL 23 TEST SUITES (20 TOOLS + HW ACCEL + VERIFICATION + DRY RUN + CANCELLATION + REGRESSIONS) PASSED FLAWLESSLY!");
+  console.log("\n=== Testing 24 (NEW): Audio Speed, Verification, Filter Escaping & Guards ===");
+
+  // 24a. Verify post-flight verified metadata across remaining media-writing tools
+  assert.ok(sub.verified?.verified, "addSubtitles should return verified metadata");
+  assert.ok(speed.verified?.verified, "changeSpeed should return verified metadata");
+  assert.ok(silence.verified?.verified, "trimSilence should return verified metadata");
+  assert.ok(split.verified?.verified, "createSplitScreen should return verified metadata");
+  assert.ok(overlay.verified?.verified, "addOverlay should return verified metadata");
+  assert.ok(muxed.verified?.verified, "muxMedia should return verified metadata");
+
+  // 24b. Audio-only changeSpeed skips video filters/codecs and rejects muteAudio=true
+  const audioSpeed = await changeSpeed({
+    inputPath: "./test_audio.wav",
+    outputPath: "./test_speed_audio.wav",
+    speed: 2.0,
+  });
+  assert.ok(!audioSpeed.commandExecuted.includes("-c:v"), "Audio-only changeSpeed must not include -c:v");
+  assert.ok(audioSpeed.verified?.verified, "Audio-only changeSpeed should return verified metadata");
+  await assert.rejects(
+    changeSpeed({
+      inputPath: "./test_audio.wav",
+      outputPath: "./test_speed_audio.wav",
+      speed: 2.0,
+      muteAudio: true,
+    }),
+    /Cannot mute audio/
+  );
+
+  // 24c. Individual keyframes pattern validation & JPEG/WebP MIME type
+  await assert.rejects(
+    extractKeyframes({
+      inputPath: "./test_input.mp4",
+      outputPath: "./test_keyframes_grid.png",
+      layout: "individual",
+    }),
+    /numbered filename pattern/
+  );
+  const jpgThumb = await extractThumbnail({
+    inputPath: "./test_input.mp4",
+    outputPath: "./test_thumb.jpg",
+    timestamp: "1",
+  });
+  assert.equal(jpgThumb.mimeType, "image/jpeg", "JPEG thumbnail should report image/jpeg MIME type");
+  assert.equal(getImageMimeType("frame.webp"), "image/webp", "WebP helper should report image/webp MIME type");
+  assert.equal(getImageMimeType("frame.png"), "image/png", "PNG helper should report image/png MIME type");
+
+  // 24d. addSubtitles stream guard & FFmpeg two-level filter path escaping
+  await assert.rejects(
+    addSubtitles({
+      videoPath: "./test_audio.wav",
+      subtitlesPath: "./test_dummy.srt",
+      outputPath: "./test_subtitled.mp4",
+    }),
+    /contains no video streams/
+  );
+  const escapedFilterPath = escapeFilterPath("/tmp/a'b:c.srt");
+  assert.equal(escapedFilterPath, "/tmp/a'\\\\\\''b\\:c.srt");
+
+  console.log("✓ Audio speed, post-flight verification, WebP MIME, pattern guards, and filter escaping verified");
+
+  console.log("\n🎉 ALL 24 TEST SUITES (20 TOOLS + HW ACCEL + VERIFICATION + DRY RUN + CANCELLATION + REGRESSIONS) PASSED FLAWLESSLY!");
   cleanup();
 }
 

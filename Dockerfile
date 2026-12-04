@@ -16,8 +16,8 @@ RUN npm ci
 # Copy source code
 COPY src ./src
 
-# Build TypeScript
-RUN npm run build
+# Build TypeScript and remove devDependencies for a smaller runtime image
+RUN npm run build && npm prune --omit=dev
 
 # Entrypoint for stdio MCP execution
 ENTRYPOINT ["node", "dist/index.js"]

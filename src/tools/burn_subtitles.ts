@@ -1,6 +1,14 @@
 import { z } from "zod";
-import { ensureFileExists, ensureOutputDir, runFfmpeg, FfmpegProgress } from "../utils/exec.js";
-import { detectHwAccel, hasFilter } from "../utils/hwaccel.js";
+import {
+  ensureFileExists,
+  ensureOutputDir,
+  escapeFilterPath,
+  isMp4OrMovPath,
+  runFfmpeg,
+  FfmpegProgress,
+} from "../utils/exec.js";
+import { detectHwAccel, getVideoEncoderArgs, hasFilter } from "../utils/hwaccel.js";
+import { verifyMediaOutput } from "../utils/verification.js";
 import { probeMedia } from "./probe.js";
 
 export const burnSubtitlesSchema = z.object({
@@ -81,11 +89,15 @@ export async function burnSubtitles(
 
   const hwInfo = await detectHwAccel();
   const useHw = hardwareAcceleration && hwInfo.isAvailable;
-  const isHwUsed = useHw;
-  const videoEncoder = isHwUsed ? hwInfo.h264Encoder : "libx264";
+  const enc = getVideoEncoderArgs(hwInfo, {
+    useHardware: useHw,
+    bitrate: "4M",
+    crf: 22,
+    preset: "fast",
+  });
 
-  // Escape special characters in path for FFmpeg filter syntax
-  const escapedSubPath = subs.replace(/\\/g, "/").replace(/:/g, "\\:").replace(/'/g, "\\'");
+  // Escape special characters in path for FFmpeg two-level filtergraph syntax
+  const escapedSubPath = escapeFilterPath(subs);
   const primaryAssColor = toAssColor(fontColor);
   const outlineAssColor = toAssColor(outlineColor);
 
@@ -95,14 +107,9 @@ export async function burnSubtitles(
   const args: string[] = [
     "-i", video,
     "-vf", filter,
-    "-c:v", videoEncoder,
+    ...enc.args,
+    "-pix_fmt", "yuv420p",
   ];
-
-  if (isHwUsed) {
-    args.push("-b:v", "4M", "-pix_fmt", "yuv420p");
-  } else {
-    args.push("-crf", "22", "-preset", "fast", "-pix_fmt", "yuv420p");
-  }
 
   const hasAudio = probe.audioStreams.length > 0;
   if (hasAudio) {
@@ -110,7 +117,10 @@ export async function burnSubtitles(
   } else {
     args.push("-an");
   }
-  args.push("-movflags", "+faststart", "-y", output);
+  if (isMp4OrMovPath(output)) {
+    args.push("-movflags", "+faststart");
+  }
+  args.push("-y", output);
 
   const res = await runFfmpeg(args, {
     signal: options?.signal,
@@ -118,15 +128,18 @@ export async function burnSubtitles(
     expectedDurationSeconds: duration,
   });
 
+  const verified = await verifyMediaOutput(output, { signal: options?.signal });
+
   return {
     success: true,
     outputPath: output,
     subtitlesBurned: subs,
     fontSize,
     fontColor,
-    encoderUsed: videoEncoder,
-    hardwareAccelerated: isHwUsed,
+    encoderUsed: enc.encoder,
+    hardwareAccelerated: enc.isHardware,
     commandExecuted: res.command,
     durationSeconds: res.durationSeconds,
+    verified,
   };
 }

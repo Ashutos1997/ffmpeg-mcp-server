@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { z } from "zod";
-import { runFfmpeg, ensureFileExists, ensureOutputDir, FfmpegProgress } from "../utils/exec.js";
+import { runFfmpeg, ensureFileExists, ensureOutputDir, parseSafeFps, FfmpegProgress } from "../utils/exec.js";
 import { detectHwAccel } from "../utils/hwaccel.js";
 import { verifyMediaOutput, VerifiedMediaOutput } from "../utils/verification.js";
 import { probeMedia, ProbeSummary } from "./probe.js";
@@ -35,16 +35,6 @@ export interface ConcatMediaResult {
   durationSeconds: number;
   dryRun?: boolean;
   verified?: VerifiedMediaOutput;
-}
-
-function parseSafeFps(fps?: string): string {
-  if (!fps || fps === "unknown") return "30";
-  const match = fps.match(/^(\d+(?:\.\d+)?)(?:\/(\d+(?:\.\d+)?))?$/);
-  if (!match) return "30";
-  const num = Number(match[1]);
-  const den = match[2] ? Number(match[2]) : 1;
-  if (!num || !den || num / den <= 0) return "30";
-  return fps;
 }
 
 function canUseLosslessConcat(probes: ProbeSummary[]): boolean {

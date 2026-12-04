@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import { z } from "zod";
-import { ensureFileExists, ensureOutputDir, runFfmpeg } from "../utils/exec.js";
+import { ensureFileExists, ensureOutputDir, getImageMimeType, runFfmpeg } from "../utils/exec.js";
 import { probeMedia } from "./probe.js";
 
 export const extractKeyframesSchema = z.object({
@@ -37,6 +37,12 @@ export async function extractKeyframes(
   const input = await ensureFileExists(inputPath);
   const output = await ensureOutputDir(outputPath);
 
+  if (layout === "individual" && !/%\d*d/.test(output)) {
+    throw new Error(
+      `Individual keyframe export requires a numbered filename pattern (e.g. './frames/frame_%02d.jpg'), got "${params.outputPath}".`
+    );
+  }
+
   const probe = await probeMedia(input, { signal: options?.signal });
   if (probe.videoStreams.length === 0) {
     throw new Error(`Cannot extract keyframes from "${inputPath}": file contains no video streams.`);
@@ -69,9 +75,7 @@ export async function extractKeyframes(
       const buffer = await fs.readFile(output);
       if (buffer.length < 5 * 1024 * 1024) {
         base64 = buffer.toString("base64");
-        mimeType = output.toLowerCase().endsWith(".jpg") || output.toLowerCase().endsWith(".jpeg")
-          ? "image/jpeg"
-          : "image/png";
+        mimeType = getImageMimeType(output);
       }
     } catch {
       // Optional

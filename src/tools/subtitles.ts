@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { runFfmpeg, ensureFileExists, ensureOutputDir, FfmpegProgress } from "../utils/exec.js";
+import {
+  runFfmpeg,
+  ensureFileExists,
+  ensureOutputDir,
+  isMp4OrMovPath,
+  FfmpegProgress,
+} from "../utils/exec.js";
+import { verifyMediaOutput } from "../utils/verification.js";
+import { probeMedia } from "./probe.js";
 
 export const addSubtitlesSchema = z.object({
   videoPath: z.string().describe("Path to the source video file"),
@@ -31,8 +39,14 @@ export async function addSubtitles(
   const subs = await ensureFileExists(subtitlesPath);
   const output = await ensureOutputDir(outputPath);
 
-  const isMp4 = output.toLowerCase().endsWith(".mp4") || output.toLowerCase().endsWith(".mov");
-  const subtitleCodec = isMp4 ? "mov_text" : "srt";
+  const probe = await probeMedia(video, { signal: options?.signal });
+  if (probe.videoStreams.length === 0) {
+    throw new Error(`Cannot add subtitles to "${videoPath}": file contains no video streams.`);
+  }
+
+  const lowerOut = output.toLowerCase();
+  const isMp4 = isMp4OrMovPath(output);
+  const subtitleCodec = isMp4 ? "mov_text" : lowerOut.endsWith(".webm") ? "webvtt" : "srt";
 
   const args: string[] = [
     "-i", video,
@@ -45,13 +59,19 @@ export async function addSubtitles(
     "-c:s", subtitleCodec,
     "-metadata:s:s:0", `language=${language}`,
     "-metadata:s:s:0", `title=${title}`,
-    "-y", output
   ];
+  if (isMp4) {
+    args.push("-movflags", "+faststart");
+  }
+  args.push("-y", output);
 
   const result = await runFfmpeg(args, {
     signal: options?.signal,
     onProgress: options?.onProgress,
+    expectedDurationSeconds: probe.format.durationSeconds || undefined,
   });
+
+  const verified = await verifyMediaOutput(output, { signal: options?.signal });
 
   return {
     success: true,
@@ -60,5 +80,6 @@ export async function addSubtitles(
     subtitleCodec,
     commandExecuted: result.command,
     durationSeconds: result.durationSeconds,
+    verified,
   };
 }

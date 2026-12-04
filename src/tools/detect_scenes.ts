@@ -1,6 +1,12 @@
 import fs from "node:fs/promises";
 import { z } from "zod";
-import { ensureFileExists, ensureOutputDir, runFfmpeg, FfmpegProgress } from "../utils/exec.js";
+import {
+  ensureFileExists,
+  ensureOutputDir,
+  getImageMimeType,
+  runFfmpeg,
+  FfmpegProgress,
+} from "../utils/exec.js";
 import { probeMedia } from "./probe.js";
 
 export const detectScenesSchema = z.object({
@@ -175,7 +181,7 @@ export async function detectScenes(
         const buffer = await fs.readFile(contactSheetPath);
         if (buffer.length < 8 * 1024 * 1024) {
           base64 = buffer.toString("base64");
-          mimeType = contactSheetPath.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg";
+          mimeType = getImageMimeType(contactSheetPath);
         }
       } catch {}
     }

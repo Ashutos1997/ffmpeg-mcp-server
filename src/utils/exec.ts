@@ -293,3 +293,43 @@ export function isMp4OrMovPath(outputPath: string): boolean {
   const lower = outputPath.toLowerCase();
   return lower.endsWith(".mp4") || lower.endsWith(".mov") || lower.endsWith(".m4v");
 }
+
+/**
+ * Formats a byte count into a human-readable file size string.
+ */
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+/**
+ * Normalizes a probed framerate string (e.g. "30/1", "30000/1001", "unknown") for FFmpeg's fps filter.
+ */
+export function parseSafeFps(fps?: string): string {
+  if (!fps || fps === "unknown") return "30";
+  const match = fps.match(/^(\d+(?:\.\d+)?)(?:\/(\d+(?:\.\d+)?))?$/);
+  if (!match) return "30";
+  const num = Number(match[1]);
+  const den = match[2] ? Number(match[2]) : 1;
+  if (!num || !den || num / den <= 0) return "30";
+  return fps;
+}
+
+/**
+ * Returns the MIME type for a generated image file path.
+ */
+export function getImageMimeType(filePath: string): "image/png" | "image/webp" | "image/jpeg" {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".webp")) return "image/webp";
+  return "image/jpeg";
+}
+
+/**
+ * Escapes a file path for use inside single-quoted FFmpeg filtergraph options (e.g. subtitles=filename='...').
+ */
+export function escapeFilterPath(filePath: string): string {
+  return filePath.replace(/\\/g, "/").replace(/:/g, "\\:").replace(/'/g, "'\\\\\\''");
+}
