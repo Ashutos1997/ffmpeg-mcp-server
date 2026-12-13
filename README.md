@@ -138,6 +138,8 @@ Add directly to your client configuration:
 
 - Special thanks to [@rajarshidattapy](https://github.com/rajarshidattapy) for suggesting stream multiplexing (`mux_media`) and scene transition detection (`detect_scenes`) to expand the server beyond format conversion.
 - Special thanks to Reddit user [u/QuanTradin](https://www.reddit.com/user/QuanTradin/) for inspiring smart input guards (pre-flight stream validation & sample rate checking) and auto-probing in `concat_media` to prevent corrupted outputs and catch bugs before execution.
+- Thanks to [kajisho5/ffmpeg-skill](https://github.com/kajisho5/ffmpeg-skill) for inspiring `check_delivery`, `redact_region`, `transform_video`, two-pass / `measureOnly` EBU R128 `loudnorm` in `normalize_audio`, and VFR/HDR/rotation probing in `media_probe`.
+- Thanks to [mehmeterenozturkk-max/mcp-video-studio](https://github.com/mehmeterenozturkk-max/mcp-video-studio) for inspiring `apply_lut` (3D LUT `.cube`/`.3dl` color grading) and `paddingSeconds` speech boundary buffers in `trim_silence`.
 
 ---
 

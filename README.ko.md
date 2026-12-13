@@ -127,7 +127,7 @@ AI 에이전트에게 영상 처리를 직접 명령하면 잘못된 플래그, 
    npm install
    ```
 
-2. **빌드 및 22개 전체 테스트 스위트 실행:**
+2. **빌드 및 26개 전체 테스트 스위트 실행:**
    ```bash
    npm test
    ```
@@ -138,6 +138,8 @@ AI 에이전트에게 영상 처리를 직접 명령하면 잘못된 플래그, 
 
 - [@rajarshidattapy](https://github.com/rajarshidattapy)님께 스트림 멀티플렉싱(`mux_media`)과 장면 전환 감지(`detect_scenes`) 제안에 감사드립니다.
 - Reddit 사용자 [u/QuanTradin](https://www.reddit.com/user/QuanTradin/)님께 사전 검증(Smart Input Guards) 및 `concat_media` 자동 분석 제안에 감사드립니다.
+- [kajisho5/ffmpeg-skill](https://github.com/kajisho5/ffmpeg-skill)에서 영감을 받아 `check_delivery`, `redact_region`, `transform_video`, 2-Pass / `measureOnly` EBU R128 `loudnorm`(`normalize_audio`), 및 `media_probe`의 VFR/HDR/회전 감지를 구현했습니다.
+- [mehmeterenozturkk-max/mcp-video-studio](https://github.com/mehmeterenozturkk-max/mcp-video-studio)에서 영감을 받아 `apply_lut`(3D LUT `.cube`/`.3dl` 색보정) 및 `trim_silence`의 음성 여백 패딩(`paddingSeconds`)을 구현했습니다.
 
 ---
 
