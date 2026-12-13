@@ -25,6 +25,10 @@ import { addOverlay } from "./dist/tools/overlay.js";
 import { muxMedia } from "./dist/tools/mux.js";
 import { detectScenes } from "./dist/tools/detect_scenes.js";
 import { runFfmpegDoctor } from "./dist/tools/doctor.js";
+import { checkDelivery } from "./dist/tools/check_delivery.js";
+import { redactRegion } from "./dist/tools/redact.js";
+import { applyLut } from "./dist/tools/lut.js";
+import { transformVideo } from "./dist/tools/transform.js";
 import { runSetupCli } from "./dist/cli/setup.js";
 import { detectHwAccel } from "./dist/utils/hwaccel.js";
 import { escapeFilterPath, getImageMimeType } from "./dist/utils/exec.js";
@@ -75,6 +79,13 @@ const testFiles = [
   "./test_multiscene.mp4",
   "./test_multiscene_sheet.png",
   "./test_cancelled.mp4",
+  "./test_norm_2pass.mp4",
+  "./test_silence_padded_cut.mp4",
+  "./test_redacted.mp4",
+  "./test_redacted_pix.mp4",
+  "./test_identity.cube",
+  "./test_lut.mp4",
+  "./test_transformed.mp4",
 ];
 
 function cleanup() {
@@ -759,7 +770,118 @@ async function runTests() {
 
   console.log("✓ Audio speed, post-flight verification, WebP MIME, pattern guards, and filter escaping verified");
 
-  console.log("\n🎉 ALL 24 TEST SUITES (20 TOOLS + HW ACCEL + VERIFICATION + DRY RUN + CANCELLATION + REGRESSIONS) PASSED FLAWLESSLY!");
+  console.log("\n=== Testing 25 (NEW): 0.8.0 Upgrades (Probe VFR, Two-Pass/Measure Loudness, Silence Padding) ===");
+  assert.equal(probe.videoStreams[0].isVfr, false, "CFR test_input.mp4 should report isVfr=false");
+
+  const loudMeasure = await normalizeAudio({
+    inputPath: "./test_input.mp4",
+    measureOnly: true,
+    targetLufs: -16,
+  });
+  assert.equal(loudMeasure.measureOnly, true);
+  assert.ok(typeof loudMeasure.measured?.integratedLufs === "number", "measureOnly should return integratedLufs");
+
+  const twoPassNorm = await normalizeAudio({
+    inputPath: "./test_input.mp4",
+    outputPath: "./test_norm_2pass.mp4",
+    targetLufs: -16,
+    twoPass: true,
+  });
+  assert.equal(twoPassNorm.twoPass, true);
+  assert.ok(twoPassNorm.verified?.verified, "Two-pass normalize should verify output");
+
+  const paddedSilence = await trimSilence({
+    inputPath: "./test_silence_long_tail.mp4",
+    outputPath: "./test_silence_padded_cut.mp4",
+    mode: "start_end",
+    paddingSeconds: 0.25,
+  });
+  assert.ok(
+    paddedSilence.newDurationSeconds >= longTailCut.newDurationSeconds,
+    `Expected paddingSeconds=0.25 (${paddedSilence.newDurationSeconds}s) >= default (${longTailCut.newDurationSeconds}s)`
+  );
+  console.log("✓ Upgraded probe (isVfr), 2-pass/measure-only loudnorm, and silence padding verified");
+
+  console.log("\n=== Testing 26 (NEW): 0.8.0 Tools (check_delivery, redact_region, apply_lut, transform_video) ===");
+
+  // 26a. check_delivery
+  const reelPass = await checkDelivery({ inputPath: "./test_reformatted.mp4", platform: "instagram_reel" });
+  assert.equal(reelPass.overallStatus, "PASS", `Reformatted 9:16 video should pass instagram_reel, got ${JSON.stringify(reelPass)}`);
+  const reelWarn = await checkDelivery({ inputPath: "./test_input.mp4", platform: "instagram_reel" });
+  assert.equal(reelWarn.overallStatus, "WARN", "16:9 video should warn on instagram_reel aspect_ratio");
+
+  // 26b. redact_region (blur + pixelate + dryRun + bounds guard)
+  const dryRedact = await redactRegion({
+    inputPath: "./test_input.mp4",
+    outputPath: "./test_dry_redact.mp4",
+    x: 10,
+    y: 10,
+    width: 100,
+    height: 60,
+    dryRun: true,
+  });
+  assert.equal(dryRedact.dryRun, true);
+  const redactedBlur = await redactRegion({
+    inputPath: "./test_input.mp4",
+    outputPath: "./test_redacted.mp4",
+    x: 20,
+    y: 20,
+    width: 120,
+    height: 80,
+    mode: "blur",
+  });
+  assert.ok(redactedBlur.verified?.verified, "Blur redaction should return verified output");
+  const redactedPix = await redactRegion({
+    inputPath: "./test_input.mp4",
+    outputPath: "./test_redacted_pix.mp4",
+    x: 20,
+    y: 20,
+    width: 120,
+    height: 80,
+    mode: "pixelate",
+    strength: 12,
+  });
+  assert.ok(redactedPix.verified?.verified, "Pixelate redaction should return verified output");
+  await assert.rejects(
+    redactRegion({ inputPath: "./test_input.mp4", outputPath: "./test_redacted.mp4", x: 9999, y: 10, width: 50, height: 50 }),
+    /outside video dimensions/
+  );
+
+  // 26c. apply_lut (synthetic 2x2x2 identity .cube LUT at 0.6 intensity)
+  const identityCube = [
+    "TITLE \"Identity\"",
+    "LUT_3D_SIZE 2",
+    "0.0 0.0 0.0",
+    "1.0 0.0 0.0",
+    "0.0 1.0 0.0",
+    "1.0 1.0 0.0",
+    "0.0 0.0 1.0",
+    "1.0 0.0 1.0",
+    "0.0 1.0 1.0",
+    "1.0 1.0 1.0",
+    "",
+  ].join("\n");
+  fs.writeFileSync("./test_identity.cube", identityCube, "utf8");
+  const lutRes = await applyLut({
+    inputPath: "./test_input.mp4",
+    lutPath: "./test_identity.cube",
+    outputPath: "./test_lut.mp4",
+    intensity: 0.6,
+  });
+  assert.ok(lutRes.verified?.verified, "apply_lut should return verified output");
+
+  // 26d. transform_video (crop 320x240 + rotate 90_cw -> 240x320)
+  const transformed = await transformVideo({
+    inputPath: "./test_input.mp4",
+    outputPath: "./test_transformed.mp4",
+    crop: { x: 0, y: 0, width: 320, height: 240 },
+    rotate: "90_cw",
+  });
+  assert.equal(transformed.verified?.video?.width, 240, "Rotated 320x240 crop should have width=240");
+  assert.equal(transformed.verified?.video?.height, 320, "Rotated 320x240 crop should have height=320");
+  console.log("✓ check_delivery, redact_region, apply_lut, and transform_video verified");
+
+  console.log("\n🎉 ALL 26 TEST SUITES (24 TOOLS + HW ACCEL + VERIFICATION + DRY RUN + CANCELLATION + REGRESSIONS) PASSED FLAWLESSLY!");
   cleanup();
 }
 

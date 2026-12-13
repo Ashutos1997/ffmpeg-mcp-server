@@ -23,6 +23,10 @@ import { addOverlay, addOverlaySchema } from "./tools/overlay.js";
 import { muxMedia, muxMediaSchema } from "./tools/mux.js";
 import { detectScenes, detectScenesSchema } from "./tools/detect_scenes.js";
 import { ffmpegDoctorSchema, runFfmpegDoctor } from "./tools/doctor.js";
+import { checkDelivery, checkDeliverySchema } from "./tools/check_delivery.js";
+import { redactRegion, redactRegionSchema } from "./tools/redact.js";
+import { applyLut, applyLutSchema } from "./tools/lut.js";
+import { transformVideo, transformVideoSchema } from "./tools/transform.js";
 import { detectHwAccel } from "./utils/hwaccel.js";
 import { FfmpegProgress, runCommand } from "./utils/exec.js";
 import { VerifiedMediaOutput } from "./utils/verification.js";
@@ -527,11 +531,21 @@ server.tool(
     try {
       const onProgress = createProgressCallback(extra);
       const result = await normalizeAudio(args, { signal: extra.signal, onProgress });
+      if (result.measureOnly && result.measured) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `EBU R128 Loudness Measurement:\n- Integrated: ${result.measured.integratedLufs} LUFS\n- True Peak: ${result.measured.truePeakDb} dBTP\n- LRA: ${result.measured.loudnessRange} LU\n- Threshold: ${result.measured.thresholdDb} LUFS\n- Target Offset: ${result.measured.targetOffsetDb} dB\nCommand: ${result.commandExecuted}`,
+            },
+          ],
+        };
+      }
       return {
         content: [
           {
             type: "text",
-            text: `Successfully normalized audio loudness:\nOutput: ${result.outputPath}\nTarget LUFS: ${result.targetLufs} LUFS (Peak: ${result.targetPeakDb} dBTP)\nVoice Clarity: ${result.voiceClarityEnabled ? "Enabled" : "Disabled"}\nMedia Type: ${result.isVideo ? "Video (lossless video stream copy)" : "Audio"}\nCommand: ${result.commandExecuted}${formatVerified(result.verified)}`,
+            text: `Successfully normalized audio loudness:\nOutput: ${result.outputPath}\nTarget LUFS: ${result.targetLufs} LUFS (Peak: ${result.targetPeakDb} dBTP)\nTwo-Pass: ${result.twoPass ? "Yes" : "No"}\nVoice Clarity: ${result.voiceClarityEnabled ? "Enabled" : "Disabled"}\nMedia Type: ${result.isVideo ? "Video (lossless video stream copy)" : "Audio"}\nCommand: ${result.commandExecuted}${formatVerified(result.verified)}`,
           },
         ],
       };
@@ -653,6 +667,134 @@ server.tool(
   }
 );
 
+// Tool 21: Check Delivery Compliance
+server.tool(
+  "check_delivery",
+  "Validate a rendered video or audio file against platform delivery specifications (Instagram Reels, YouTube Shorts, TikTok, YouTube, X, LinkedIn, GitHub PR, Discord, Podcast). Returns PASS/WARN/FAIL checks with actionable fix recommendations.",
+  checkDeliverySchema.shape,
+  async (args, extra) => {
+    try {
+      const report = await checkDelivery(args, { signal: extra.signal });
+      return {
+        content: [{ type: "text", text: JSON.stringify(report, null, 2) }],
+      };
+    } catch (err: any) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: `Error checking delivery: ${err.message}` }],
+      };
+    }
+  }
+);
+
+// Tool 22: Redact Region (Blur / Pixelate)
+server.tool(
+  "redact_region",
+  "Blur or pixelate a rectangular region of a video (e.g., to hide API keys, emails, faces, or sensitive UI in screen recordings). Supports dryRun and post-flight verification.",
+  redactRegionSchema.shape,
+  async (args, extra) => {
+    try {
+      const onProgress = createProgressCallback(extra);
+      const result = await redactRegion(args, { signal: extra.signal, onProgress });
+      if (result.dryRun) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `[DRY RUN - No file written]\nPlanned Command: ${result.commandExecuted}\nTarget Output: ${result.outputPath}\nRegion: ${result.region.width}x${result.region.height} at (${result.region.x}, ${result.region.y}) [${result.mode}]`,
+            },
+          ],
+        };
+      }
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Successfully redacted region:\nOutput: ${result.outputPath}\nRegion: ${result.region.width}x${result.region.height} at (${result.region.x}, ${result.region.y}) [${result.mode}]\nEncoder: ${result.encoderUsed} (Hardware Accelerated: ${result.hardwareAccelerated})\nCommand: ${result.commandExecuted}${formatVerified(result.verified)}`,
+          },
+        ],
+      };
+    } catch (err: any) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: `Error redacting region: ${err.message}` }],
+      };
+    }
+  }
+);
+
+// Tool 23: Apply 3D LUT Color Grade
+server.tool(
+  "apply_lut",
+  "Apply a .cube or .3dl 3D LUT color grade to a video with adjustable blend intensity (0.05 to 1.0). Supports dryRun and post-flight verification.",
+  applyLutSchema.shape,
+  async (args, extra) => {
+    try {
+      const onProgress = createProgressCallback(extra);
+      const result = await applyLut(args, { signal: extra.signal, onProgress });
+      if (result.dryRun) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `[DRY RUN - No file written]\nPlanned Command: ${result.commandExecuted}\nTarget Output: ${result.outputPath}\nLUT: ${result.lutApplied} (Intensity: ${result.intensity})`,
+            },
+          ],
+        };
+      }
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Successfully applied 3D LUT:\nOutput: ${result.outputPath}\nLUT: ${result.lutApplied} (Intensity: ${result.intensity})\nEncoder: ${result.encoderUsed} (Hardware Accelerated: ${result.hardwareAccelerated})\nCommand: ${result.commandExecuted}${formatVerified(result.verified)}`,
+          },
+        ],
+      };
+    } catch (err: any) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: `Error applying LUT: ${err.message}` }],
+      };
+    }
+  }
+);
+
+// Tool 24: Transform Video (Rotate / Flip / Crop / Deinterlace)
+server.tool(
+  "transform_video",
+  "Rotate (90_cw, 90_ccw, 180), flip (horizontal/vertical), crop exact pixel rectangles, or deinterlace (yadif) video files. Supports dryRun and post-flight verification.",
+  transformVideoSchema.shape,
+  async (args, extra) => {
+    try {
+      const onProgress = createProgressCallback(extra);
+      const result = await transformVideo(args, { signal: extra.signal, onProgress });
+      if (result.dryRun) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `[DRY RUN - No file written]\nPlanned Command: ${result.commandExecuted}\nTarget Output: ${result.outputPath}\nTransforms: ${result.transformsApplied.join(", ")}`,
+            },
+          ],
+        };
+      }
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Successfully transformed video:\nOutput: ${result.outputPath}\nTransforms: ${result.transformsApplied.join(", ")}\nEncoder: ${result.encoderUsed} (Hardware Accelerated: ${result.hardwareAccelerated})\nCommand: ${result.commandExecuted}${formatVerified(result.verified)}`,
+          },
+        ],
+      };
+    } catch (err: any) {
+      return {
+        isError: true,
+        content: [{ type: "text", text: `Error transforming video: ${err.message}` }],
+      };
+    }
+  }
+);
+
 // Resource 1: Capabilities & Hardware Info
 server.registerResource(
   "system_capabilities",
@@ -681,7 +823,7 @@ server.registerResource(
         hevcEncoder: hwInfo.hevcEncoder,
       },
       availableEncoders: hwInfo.encoders,
-      totalToolsActive: 20,
+      totalToolsActive: 24,
     };
 
     return {
@@ -805,7 +947,7 @@ server.registerPrompt(
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error("FFmpeg MCP Server running on stdio (20 tools, 2 resources, 2 prompts active)");
+  console.error("FFmpeg MCP Server running on stdio (24 tools, 2 resources, 2 prompts active)");
 }
 
 main().catch((err) => {

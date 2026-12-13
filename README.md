@@ -18,7 +18,7 @@ Run one command in your terminal to automatically detect and configure Claude De
 npx @ash_j1997/ffmpeg-mcp-server@latest setup
 ```
 
-The setup wizard auto-locates your AI clients' configuration files, safely injects the `@ash_j1997/ffmpeg-mcp-server` entry while preserving existing servers, and readies 20 studio tools immediately.
+The setup wizard auto-locates your AI clients' configuration files, safely injects the `@ash_j1997/ffmpeg-mcp-server` entry while preserving existing servers, and readies 24 studio tools immediately.
 
 ---
 
@@ -26,7 +26,7 @@ The setup wizard auto-locates your AI clients' configuration files, safely injec
 
 When AI agents process media, they often hallucinate invalid flags, syntax errors, or incompatible pixel formats.
 
-This server provides **20 typed tools** using Zod schemas. The AI passes parameters (such as `{ inputPath: "video.mov", preset: "instagram_reel" }`), and the server runs the valid FFmpeg command locally with proper error handling, hardware acceleration, and progress notifications.
+This server provides **24 typed tools** using Zod schemas. The AI passes parameters (such as `{ inputPath: "video.mov", preset: "instagram_reel" }`), and the server runs the valid FFmpeg command locally with proper error handling, hardware acceleration, and progress notifications.
 
 ---
 
@@ -54,7 +54,8 @@ Add directly to your client configuration:
 ## Key Features
 
 * **Universal Hardware Acceleration:** Automatically detects and leverages hardware encoders across macOS (VideoToolbox), Linux/Windows GPUs (NVIDIA NVENC, Intel QuickSync, AMD AMF, and VA-API) for 5x–20x faster exports with low CPU usage.
-* **Post-Flight Self-Verification:** Every key editing tool (`media_convert`, `trim_media`, `compress_video`, `reformat_aspect_ratio`, `concat_media`, `normalize_audio`, `extract_audio`) automatically probes the generated output file and returns confirmed dimensions, duration, format, and file size to the calling agent.
+* **Post-Flight Self-Verification:** All 14 media-producing tools automatically probe the generated output file and return confirmed dimensions, duration, format, and file size to the calling agent.
+* **Delivery Compliance Checks (`check_delivery`):** Validates finished exports against platform limits (Instagram Reels, YouTube Shorts, TikTok, YouTube, X, LinkedIn, GitHub PR, Discord, Podcast) with actionable `PASS`/`WARN`/`FAIL` fixes.
 * **Plan-Before-Encode (`dryRun`):** Heavy tools accept `dryRun: true` allowing AI agents to inspect the constructed FFmpeg command, filtergraph, and parameters without modifying disk files.
 * **Real-time Progress Reporting:** Emits live percentage updates via standard MCP progress tokens (`notifications/progress`), enabling progress bars in modern AI clients.
 * **Instant Cancellation:** Listens to client `AbortSignal` events to immediately terminate child FFmpeg processes when a generation is stopped.
@@ -66,12 +67,16 @@ Add directly to your client configuration:
 
 ---
 
-## Included Tools (20 Total)
+## Included Tools (24 Total)
 
 | Tool | Description | Key Parameters |
 | :--- | :--- | :--- |
-| **`ffmpeg_doctor`** *(New)* | Diagnostic tool checking FFmpeg & FFprobe binaries, GPU acceleration, codecs, and compiled filters (`libass`, `loudnorm`) with automated fix recommendations. | `checkFilters` |
-| **`media_probe`** | Inspects media files with ffprobe. Returns metadata, streams, codecs, resolution, and duration as JSON. | `inputPath` |
+| **`ffmpeg_doctor`** | Diagnostic tool checking FFmpeg & FFprobe binaries, GPU acceleration, codecs, and compiled filters (`libass`, `loudnorm`) with automated fix recommendations. | `checkFilters` |
+| **`check_delivery`** *(New)* | Validates rendered media against platform delivery specs (Reels, Shorts, TikTok, YouTube, X, LinkedIn, GitHub PR, Discord, Podcast) with `PASS`/`WARN`/`FAIL` checks and fix suggestions. | `inputPath`, `platform` |
+| **`redact_region`** *(New)* | Blurs or pixelates a rectangular region (`x`, `y`, `width`, `height`) to hide secrets, PII, or faces in screen recordings, with `dryRun`. | `inputPath`, `outputPath`, `x`, `y`, `width`, `height`, `mode`, `strength`, `dryRun` |
+| **`apply_lut`** *(New)* | Applies `.cube` or `.3dl` 3D LUT color grades with adjustable blend `intensity` and `dryRun`. | `inputPath`, `lutPath`, `outputPath`, `intensity`, `dryRun` |
+| **`transform_video`** *(New)* | Rotates (`90_cw`, `90_ccw`, `180`), flips, crops exact pixel rectangles, or deinterlaces (`yadif`) video files with `dryRun`. | `inputPath`, `outputPath`, `rotate`, `flip`, `crop`, `deinterlace`, `dryRun` |
+| **`media_probe`** | Inspects media files with ffprobe. Returns metadata, streams, codecs, resolution, VFR/HDR/rotation flags, and duration as JSON. | `inputPath` |
 | **`media_convert`** | Converts video and audio formats. Includes presets for web MP4, WebM, animated GIF, Instagram Reels (9:16), and YouTube Shorts with GPU acceleration and `dryRun`. | `inputPath`, `outputPath`, `preset`, `crf`, `resolution`, `fps`, `hardwareAcceleration`, `dryRun` |
 | **`trim_media`** | Cuts a segment from a video or audio file using stream copy or re-encoding with `dryRun` support. | `inputPath`, `outputPath`, `startTime`, `endTime`, `duration`, `accurateReencode`, `dryRun` |
 | **`extract_audio`** | Rips audio tracks from video. Includes a 16kHz mono WAV preset for Whisper speech recognition with automatic verification. | `inputPath`, `outputPath`, `format`, `bitrate` |
@@ -79,13 +84,13 @@ Add directly to your client configuration:
 | **`compress_video`** | Compresses video to fit target sizes (such as GitHub PRs under 10MB or Discord under 25MB) with `dryRun` support. | `inputPath`, `outputPath`, `targetSizeMB`, `preset`, `crf`, `maxWidth`, `hardwareAcceleration`, `dryRun` |
 | **`reformat_aspect_ratio`** | Changes video ratio to 9:16 vertical, 1:1 square, or 4:5 portrait with blurred borders or center crop. | `inputPath`, `outputPath`, `targetRatio`, `mode`, `blurAmount`, `padColor`, `hardwareAcceleration`, `dryRun` |
 | **`create_split_screen`** | Stacks two videos top-and-bottom (9:16 Reels/TikTok) or side-by-side with audio mixing and subtitles. | `firstVideoPath`, `secondVideoPath`, `outputPath`, `layout`, `audioSource`, `subtitlesPath` |
-| **`trim_silence`** | Detects and removes silent pauses from recordings while preserving video & audio lip-sync. | `inputPath`, `outputPath`, `mode`, `thresholdDb`, `minDurationSeconds` |
+| **`trim_silence`** | Detects and removes silent pauses from recordings while preserving video & audio lip-sync and speech padding buffers. | `inputPath`, `outputPath`, `mode`, `thresholdDb`, `minDurationSeconds`, `paddingSeconds` |
 | **`concat_media`** | Joins multiple media files in order. Automatically probes inputs to select stream copy or re-encoding. | `inputPaths`, `outputPath`, `mode`, `dryRun` |
 | **`generate_waveform`** | Generates a PNG waveform image. Returns base64 image data for vision models. | `inputPath`, `outputPath`, `width`, `height`, `color`, `scale`, `includeBase64` |
 | **`add_subtitles`** | Embeds SRT or VTT subtitle tracks into MP4/MKV video files without re-encoding video. | `videoPath`, `subtitlesPath`, `outputPath`, `language`, `title` |
 | **`burn_subtitles`** | Hardcodes subtitles directly onto video frames with customizable font size, colors, and margins. | `videoPath`, `subtitlesPath`, `outputPath`, `fontSize`, `fontColor`, `outlineColor`, `marginV` |
 | **`extract_keyframes`** | Extracts multiple representative frames across the video and generates a contact sheet grid for vision AI. | `inputPath`, `outputPath`, `count`, `layout`, `includeBase64` |
-| **`normalize_audio`** | Normalizes audio loudness using EBU R128 (default -16 LUFS) with optional speech clarity high-pass filter. | `inputPath`, `outputPath`, `targetLufs`, `targetPeakDb`, `voiceClarity` |
+| **`normalize_audio`** | Two-pass EBU R128 loudness normalization (default -16 LUFS) with `measureOnly` inspection and optional speech clarity high-pass filter. | `inputPath`, `outputPath`, `targetLufs`, `targetPeakDb`, `voiceClarity`, `twoPass`, `measureOnly` |
 | **`add_overlay`** | Places a watermark image or logo PNG over video with customizable corner position, scale, and opacity. | `videoPath`, `overlayPath`, `outputPath`, `position`, `padding`, `scaleWidth`, `opacity` |
 | **`change_speed`** | Adjusts playback speed (such as 2x fast forward or 0.5x slow motion) with pitch correction. | `inputPath`, `outputPath`, `speed`, `muteAudio` |
 | **`mux_media`** | Combines or replaces video and audio streams with optional audio offset delay and zero-loss stream copy. | `videoPath`, `audioPath`, `outputPath`, `mode`, `audioOffsetSeconds`, `streamCopyVideo`, `shortest` |

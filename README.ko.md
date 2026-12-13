@@ -18,7 +18,7 @@ AI 에이전트와 도구가 로컬에서 비디오 및 오디오를 처리할 �
 npx @ash_j1997/ffmpeg-mcp-server@latest setup
 ```
 
-마법사가 클라이언트의 설정 파일 경로를 찾아 기존 MCP 서버 설정을 안전하게 보존하면서 `@ash_j1997/ffmpeg-mcp-server`를 등록하여 즉시 20개 스튜디오 도구를 활성화합니다.
+마법사가 클라이언트의 설정 파일 경로를 찾아 기존 MCP 서버 설정을 안전하게 보존하면서 `@ash_j1997/ffmpeg-mcp-server`를 등록하여 즉시 24개 스튜디오 도구를 활성화합니다.
 
 ---
 
@@ -26,7 +26,7 @@ npx @ash_j1997/ffmpeg-mcp-server@latest setup
 
 AI 에이전트에게 영상 처리를 직접 명령하면 잘못된 플래그, 문법 오류, 지원되지 않는 픽셀 포맷 등을 만들어내어 작업이 실패하기 쉽습니다.
 
-본 서버는 Zod 스키마로 정의된 **20가지 타입 안전한 도구(Typed Tools)**를 제공합니다. AI가 `{ inputPath: "video.mov", preset: "instagram_reel" }`와 같은 구조화된 매개변수를 전달하면, 서버가 유효한 FFmpeg 명령어를 로컬에서 직접 실행하며 안정적인 에러 처리, 사후 자동 검증, 하드웨어 가속 및 진행률 알림을 수행합니다.
+본 서버는 Zod 스키마로 정의된 **24가지 타입 안전한 도구(Typed Tools)**를 제공합니다. AI가 `{ inputPath: "video.mov", preset: "instagram_reel" }`와 같은 구조화된 매개변수를 전달하면, 서버가 유효한 FFmpeg 명령어를 로컬에서 직접 실행하며 안정적인 에러 처리, 사후 자동 검증, 하드웨어 가속 및 진행률 알림을 수행합니다.
 
 ---
 
@@ -54,7 +54,8 @@ AI 에이전트에게 영상 처리를 직접 명령하면 잘못된 플래그, 
 ## 주요 기능 (Key Features)
 
 * **범용 하드웨어 가속:** macOS(VideoToolbox), Linux/Windows GPU(NVIDIA NVENC, Intel QuickSync, AMD AMF, VA-API)를 자동 감지하여 낮은 CPU 점유율로 5배~20배 빠른 인코딩을 지원합니다.
-* **사후 자체 검증(Post-Flight Self-Verification):** 주요 편집 도구(`media_convert`, `trim_media`, `compress_video`, `reformat_aspect_ratio`, `concat_media`, `normalize_audio`, `extract_audio`)가 생성된 출력 파일을 자동으로 ffprobe로 재검사하여 확인된 용량, 재생시간, 코덱, 해상도를 에이전트에게 반환합니다.
+* **사후 자체 검증(Post-Flight Self-Verification):** 미디어를 생성하는 모든 14개 도구가 출력 파일을 자동으로 ffprobe로 재검사하여 확인된 용량, 재생시간, 코덱, 해상도를 에이전트에게 반환합니다.
+* **플랫폼 규격 검증 (`check_delivery`):** 완성된 파일을 인스타그램 릴스, 유튜브 쇼츠, 틱톡, 유튜브, X, 링크드인, GitHub PR, Discord, 팟캐스트 규격에 맞춰 `PASS`/`WARN`/`FAIL` 및 해결 방법과 함께 검증합니다.
 * **사전 계획 검증(`dryRun`):** 무거운 인코딩 도구에 `dryRun: true`를 전달하면 실제 파일 작성 없이 생성될 FFmpeg 명령어, 필터그래프, 예상 용량을 미리 검사할 수 있습니다.
 * **실시간 진행률 보고:** 표준 MCP 진행률 토큰(`notifications/progress`)을 통해 실시간 백분율(%)을 전송하여 클라이언트 UI에 진행 바를 표시합니다.
 * **즉각적인 작업 취소:** 클라이언트의 `AbortSignal` 이벤트를 감지하여 사용자가 생성을 중단하면 실행 중인 하위 FFmpeg 프로세스를 즉시 종료합니다.
@@ -66,12 +67,16 @@ AI 에이전트에게 영상 처리를 직접 명령하면 잘못된 플래그, 
 
 ---
 
-## 제공 도구 목록 (총 20개)
+## 제공 도구 목록 (총 24개)
 
 | 도구명 | 설명 | 주요 매개변수 |
 | :--- | :--- | :--- |
-| **`ffmpeg_doctor`** *(신규)* | FFmpeg/FFprobe 바이너리 경로, 하드웨어 가속, 오디오/비디오 코덱, 필수 필터(`libass`, `loudnorm`) 환경을 진단하고 해결 가이드를 제공합니다. | `checkFilters` |
-| **`media_probe`** | ffprobe로 미디어 파일을 검사하여 메타데이터, 스트림, 코덱, 해상도, 재생 시간을 JSON으로 반환합니다. | `inputPath` |
+| **`ffmpeg_doctor`** | FFmpeg/FFprobe 바이너리 경로, 하드웨어 가속, 오디오/비디오 코덱, 필수 필터(`libass`, `loudnorm`) 환경을 진단하고 해결 가이드를 제공합니다. | `checkFilters` |
+| **`check_delivery`** *(신규)* | 릴스, 쇼츠, 틱톡, 유튜브, X, 링크드인, GitHub PR, Discord, 팟캐스트 규격 대비 `PASS`/`WARN`/`FAIL` 검증 및 수정 가이드를 반환합니다. | `inputPath`, `platform` |
+| **`redact_region`** *(신규)* | 화면 녹화 영상의 지정 영역(`x`, `y`, `width`, `height`)을 블러 또는 모자이크 처리하여 API 키/개인정보를 가립니다 (`dryRun` 지원). | `inputPath`, `outputPath`, `x`, `y`, `width`, `height`, `mode`, `strength`, `dryRun` |
+| **`apply_lut`** *(신규)* | `.cube` 또는 `.3dl` 3D LUT 색보정을 강도(`intensity`) 조절 및 `dryRun`과 함께 적용합니다. | `inputPath`, `lutPath`, `outputPath`, `intensity`, `dryRun` |
+| **`transform_video`** *(신규)* | 영상 회전(`90_cw`, `90_ccw`, `180`), 반전, 픽셀 단위 크롭, 디인터레이스(`yadif`)를 수행합니다 (`dryRun` 지원). | `inputPath`, `outputPath`, `rotate`, `flip`, `crop`, `deinterlace`, `dryRun` |
+| **`media_probe`** | ffprobe로 미디어 파일을 검사하여 메타데이터, 스트림, 코덱, 해상도, VFR/HDR/회전 정보, 재생 시간을 JSON으로 반환합니다. | `inputPath` |
 | **`media_convert`** | 비디오 및 오디오 포맷을 변환합니다. 웹용 MP4, WebM, GIF, 인스타그램 릴스(9:16), 유튜브 쇼츠(9:16) 프리셋 및 `dryRun`을 지원합니다. | `inputPath`, `outputPath`, `preset`, `crf`, `resolution`, `fps`, `hardwareAcceleration`, `dryRun` |
 | **`trim_media`** | 스트림 복사(무손실/초고속) 또는 재인코딩 방식으로 비디오/오디오의 특정 구간을 자릅니다 (`dryRun` 지원). | `inputPath`, `outputPath`, `startTime`, `endTime`, `duration`, `accurateReencode`, `dryRun` |
 | **`extract_audio`** | 비디오에서 오디오 트랙을 추출합니다. Whisper 음성 인식에 최적화된 16kHz 모노 WAV 프리셋을 포함합니다. | `inputPath`, `outputPath`, `format`, `bitrate` |
@@ -79,13 +84,13 @@ AI 에이전트에게 영상 처리를 직접 명령하면 잘못된 플래그, 
 | **`compress_video`** | 대상 크기(예: GitHub PR용 10MB 미만, Discord용 25MB 미만)에 맞게 비디오를 압축합니다 (`dryRun` 지원). | `inputPath`, `outputPath`, `targetSizeMB`, `preset`, `crf`, `maxWidth`, `hardwareAcceleration`, `dryRun` |
 | **`reformat_aspect_ratio`** | 배경 블러 패딩 또는 중앙 크롭을 적용해 영상 비율을 9:16(세로), 1:1(정사각형), 4:5(포트레이트)로 변환합니다. | `inputPath`, `outputPath`, `targetRatio`, `mode`, `blurAmount`, `padColor`, `hardwareAcceleration`, `dryRun` |
 | **`create_split_screen`** | 두 개의 영상을 상하(9:16 숏폼/릴스) 또는 좌우로 배치하고 오디오 믹싱 및 자막을 합성합니다. | `firstVideoPath`, `secondVideoPath`, `outputPath`, `layout`, `audioSource`, `subtitlesPath` |
-| **`trim_silence`** | 영상과 음성의 립싱크를 완벽히 유지하면서 녹음/녹화 영상의 무음 구간(침묵)을 감지해 자동으로 잘라냅니다. | `inputPath`, `outputPath`, `mode`, `thresholdDb`, `minDurationSeconds` |
+| **`trim_silence`** | 영상과 음성의 립싱크 및 음성 여백 패딩(`paddingSeconds`)을 유지하면서 녹음/녹화 영상의 무음 구간을 감지해 자동으로 잘라냅니다. | `inputPath`, `outputPath`, `mode`, `thresholdDb`, `minDurationSeconds`, `paddingSeconds` |
 | **`concat_media`** | 여러 미디어 파일을 순서대로 병합합니다. 입력 파일을 자동 분석하여 스트림 복사 또는 재인코딩을 선택합니다. | `inputPaths`, `outputPath`, `mode`, `dryRun` |
 | **`generate_waveform`** | 오디오 파형(Waveform) PNG 이미지를 생성합니다. 비전 모델을 위한 base64 데이터를 반환할 수 있습니다. | `inputPath`, `outputPath`, `width`, `height`, `color`, `scale`, `includeBase64` |
 | **`add_subtitles`** | 비디오 재인코딩 없이 SRT 또는 VTT 자막 트랙을 MP4/MKV 파일에 소프트웨어 자막으로 삽입합니다. | `videoPath`, `subtitlesPath`, `outputPath`, `language`, `title` |
 | **`burn_subtitles`** | 폰트 크기, 글자 색상, 외곽선, 여백을 커스텀하여 비디오 프레임에 자막을 직접 하드코딩(버닝)합니다. | `videoPath`, `subtitlesPath`, `outputPath`, `fontSize`, `fontColor`, `outlineColor`, `marginV` |
 | **`extract_keyframes`** | 영상 전반에 걸쳐 대표 키프레임을 추출하고 비전 AI가 한눈에 볼 수 있는 그리드형 콘택트 시트를 생성합니다. | `inputPath`, `outputPath`, `count`, `layout`, `includeBase64` |
-| **`normalize_audio`** | EBU R128 표준(기본 -16 LUFS)을 적용해 오디오 음량을 균일하게 정규화하고 80Hz 고역 통과 필터로 음성을 선명하게 다듬습니다. | `inputPath`, `outputPath`, `targetLufs`, `targetPeakDb`, `voiceClarity` |
+| **`normalize_audio`** | 2-Pass EBU R128 표준(기본 -16 LUFS)으로 음량을 정밀 정규화하며 `measureOnly` 사전 측정 및 80Hz 음성 보정 필터를 지원합니다. | `inputPath`, `outputPath`, `targetLufs`, `targetPeakDb`, `voiceClarity`, `twoPass`, `measureOnly` |
 | **`add_overlay`** | 워터마크 이미지나 로고 PNG를 영상 모서리에 오버레이하며 위치, 여백, 크기 비율, 투명도를 조절할 수 있습니다. | `videoPath`, `overlayPath`, `outputPath`, `position`, `padding`, `scaleWidth`, `opacity` |
 | **`change_speed`** | 피치(음높이) 왜곡 없이 재생 속도를 배속(2배속 고속, 0.5배속 슬로우 모션 등)으로 조절합니다. | `inputPath`, `outputPath`, `speed`, `muteAudio` |
 | **`mux_media`** | 비디오와 오디오 스트림을 결합하거나 교체(더빙/음악 삽입)합니다. 오디오 지연 오프셋 및 무손실 스트림 복사를 지원합니다. | `videoPath`, `audioPath`, `outputPath`, `mode`, `audioOffsetSeconds`, `streamCopyVideo`, `shortest` |

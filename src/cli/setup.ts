@@ -150,7 +150,7 @@ export async function runSetupCli(options?: {
     console.log("\nAdd this block to your Claude Desktop, Cursor, Windsurf, or Antigravity configuration.");
   } else {
     console.log(`\n🎉 Successfully configured ${configuredCount} AI client(s)!`);
-    console.log("Please restart your AI app (Claude Desktop / Cursor / Windsurf / Antigravity) to activate 20 FFmpeg tools.\n");
+    console.log("Please restart your AI app (Claude Desktop / Cursor / Windsurf / Antigravity) to activate 24 FFmpeg tools.\n");
   }
 }
 

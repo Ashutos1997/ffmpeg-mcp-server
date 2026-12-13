@@ -31,6 +31,12 @@ export const trimSilenceSchema = z.object({
     .max(10)
     .default(0.5)
     .describe("Minimum silence duration in seconds to trigger a cut. Default: 0.5."),
+  paddingSeconds: z
+    .number()
+    .min(0)
+    .max(2)
+    .default(0.1)
+    .describe("Safety buffer in seconds preserved before/after speech boundaries to prevent clipping word onsets or decays. Default: 0.1."),
 });
 
 export type TrimSilenceArgs = z.infer<typeof trimSilenceSchema>;
@@ -45,6 +51,7 @@ export async function trimSilence(
   const mode = args.mode ?? "start_end";
   const thresholdDb = args.thresholdDb ?? -35;
   const minDuration = args.minDurationSeconds ?? 0.5;
+  const paddingSeconds = args.paddingSeconds ?? 0.1;
 
   const originalProbe = await probeMedia(input, { signal: options?.signal });
   if (originalProbe.audioStreams.length === 0) {
@@ -96,9 +103,10 @@ export async function trimSilence(
     let startTime = 0;
     let endTime = originalDuration;
 
-    // Trim leading silence if the first silent interval begins near t=0
+    // Trim leading silence if the first silent interval begins near t=0 (preserve padding buffer)
     if (intervals.length > 0 && intervals[0].start < 0.2 && intervals[0].end !== undefined) {
-      startTime = Math.min(Math.max(0, originalDuration - 0.1), intervals[0].end);
+      const paddedStart = Math.max(0, intervals[0].end - paddingSeconds);
+      startTime = Math.min(Math.max(0, originalDuration - 0.1), paddedStart);
     }
 
     // Trim trailing silence only if the last silent interval extends to (or remains open at) EOF
@@ -107,7 +115,7 @@ export async function trimSilence(
       const reachesEnd =
         lastInterval.end === undefined || originalDuration - lastInterval.end <= 0.15;
       if (reachesEnd && lastInterval.start > startTime) {
-        endTime = lastInterval.start;
+        endTime = Math.min(originalDuration, lastInterval.start + paddingSeconds);
       }
     }
 
@@ -187,6 +195,7 @@ export async function trimSilence(
     newDurationSeconds: newDuration,
     timeSavedSeconds: timeSaved,
     thresholdDb,
+    paddingSeconds,
     commandExecuted,
     durationSeconds,
     verified,
